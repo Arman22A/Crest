@@ -1,11 +1,11 @@
-const cacheName = "crest-v44";
+const cacheName = "crest-v45";
 const vapidPublicKey = "BA1j44cNJV6QoirknYZOiFPQaLiygwxyVmRbaFCcIm3V5lFmTeM-S1SgctoZXNNR5makhB7ip44OcXjDXNMeRQc";
 const assets = [
   "./",
   "./index.html",
-  "./styles.css?v=44",
+  "./styles.css?v=45",
   "./vendor/supabase-2.110.3.js?v=30",
-  "./script.js?v=44",
+  "./script.js?v=45",
   "./manifest.webmanifest?v=30",
   "./icon.ico?v=30",
   "./icon-192.png",

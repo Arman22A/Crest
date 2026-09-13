@@ -21,7 +21,7 @@
     <link rel="icon" href="icon.ico?v=30" sizes="any">
     <link rel="apple-touch-icon" href="apple-touch-icon.png?v=30">
     <link rel="manifest" href="manifest.webmanifest?v=30">
-    <link rel="stylesheet" href="styles.css?v=44">
+    <link rel="stylesheet" href="styles.css?v=45">
   </head>
   <body>
     <div class="auth-screen" id="authScreen" aria-live="polite">
@@ -149,6 +149,7 @@
             <span>Вс</span>
           </div>
           <div class="calendar-grid" id="calendarGrid"></div>
+          <div id="scheduleSlot"></div>
           <span class="knight-diamond knight-diamond-bottom" aria-hidden="true"><i></i></span>
         </section>
       </div>
@@ -479,7 +480,7 @@
 
     <div class="day-modal" id="dayModal" aria-hidden="true">
       <button class="modal-backdrop" id="modalBackdrop" type="button" aria-label="Закрыть окно"></button>
-      <section class="day-panel" role="dialog" aria-modal="true" aria-labelledby="selectedDayDateLabel">
+      <section class="day-panel" aria-labelledby="selectedDate">
         <div class="day-header">
           <div class="selected-day-date" id="selectedDayDateLabel">
             <strong id="selectedDayNumber">4</strong>
@@ -487,6 +488,7 @@
               <p class="eyebrow" id="selectedCalendarName">Дела</p>
               <h2 id="selectedDate">июля 2026</h2>
               <span id="selectedWeekday">Суббота</span>
+              <p class="schedule-progress" id="scheduleProgress" aria-live="polite"></p>
             </div>
           </div>
           <div class="day-actions">
@@ -502,14 +504,17 @@
         </div>
 
         <div class="task-list" id="taskList"></div>
-        <button class="add-task-button" id="addTaskButton" type="button">+ Добавить задачу</button>
+        <button class="add-task-button" id="addTaskButton" type="button" aria-label="Добавить задачу" title="Добавить задачу"><span aria-hidden="true">+</span><span class="add-task-label">Добавить задачу</span></button>
 
-        <div class="notes-area">
+        <details class="schedule-details">
+          <summary>Заметка дня и энергия</summary>
+          <div class="notes-area">
           <label for="energyRange">Энергия: <strong id="energyValue">5</strong>/10</label>
           <input id="energyRange" type="range" min="1" max="10" value="5">
           <label for="dayNotes">Заметки</label>
           <textarea id="dayNotes" rows="5" autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true" placeholder="Что получилось, что мешало, что перенести?"></textarea>
-        </div>
+          </div>
+        </details>
       </section>
     </div>
 
@@ -701,6 +706,6 @@
     </div>
 
     <script src="vendor/supabase-2.110.3.js?v=30"></script>
-    <script src="script.js?v=44"></script>
+    <script src="script.js?v=45"></script>
   </body>
 </html>

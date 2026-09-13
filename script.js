@@ -241,6 +241,11 @@
   const saveContentTemplateButton = document.querySelector("#saveContentTemplate");
   const deleteContentTemplateButton = document.querySelector("#deleteContentTemplate");
 
+  // Reuse the existing day editor and storage bindings in the calendar flow.
+  document.querySelector("#scheduleSlot").appendChild(dayModal);
+  dayModal.className = "day-schedule";
+  dayModal.setAttribute("aria-hidden", "false");
+  dayModal.querySelector(".day-actions").prepend(addTaskButton);
   applyTheme(state.theme || "light");
   renderCalendarNavigation();
   renderCalendar();
@@ -1419,11 +1424,15 @@
     now = new Date();
     const nextToday = currentDayDate(now);
     if (formatKey(nextToday) === formatKey(today)) return false;
+    if (selectedKey === formatKey(today)) {
+      captureActiveNotesDraft();
+      dayNotes.blur();
+      selectedKey = formatKey(nextToday);
+    }
     today = nextToday;
     visibleMonth = new Date(today.getFullYear(), today.getMonth(), 1);
     renderCalendar();
     renderStats();
-    if (activeModal === "day") renderDay();
     return true;
   }
 
@@ -1534,6 +1543,10 @@
 
   function switchCalendar(calendarId) {
     if (!calendars().some((calendar) => calendar.id === calendarId)) return;
+    captureActiveNotesDraft();
+    dayNotes.blur();
+    closeTaskEditor();
+    isEditingDay = false;
     state.activeCalendarId = calendarId;
     state.activeCalendarUpdatedAt = new Date().toISOString();
     saveState();
@@ -1730,6 +1743,9 @@
       const status = calendarDayStatus(visibleDay, entry);
       button.type = "button";
       button.className = `day-cell is-${status.kind} ${day.key === formatKey(today) ? "is-today" : ""}`;
+      button.classList.toggle("is-selected", day.key === selectedKey);
+      button.setAttribute("aria-pressed", String(day.key === selectedKey));
+      if (day.key === formatKey(today)) button.setAttribute("aria-current", "date");
       button.setAttribute("aria-label", `${formatDate(day.date)}, ${weekdayNames[day.date.getDay()]}, ${status.label}`);
       button.innerHTML = `
         <span class="day-number">
@@ -1751,6 +1767,7 @@
     calendarGrid.classList.remove("calendar-enter");
     void calendarGrid.offsetWidth;
     calendarGrid.classList.add("calendar-enter");
+    renderDay();
   }
 
   function buildVisibleMonth() {
@@ -1770,6 +1787,11 @@
   }
 
   function goToToday() {
+    captureActiveNotesDraft();
+    dayNotes.blur();
+    selectedKey = formatKey(today);
+    isEditingDay = false;
+    closeTaskEditor();
     visibleMonth = new Date(today.getFullYear(), today.getMonth(), 1);
     renderCalendar();
   }
@@ -1790,21 +1812,17 @@
   }
 
   function openDay(key) {
+    captureActiveNotesDraft();
+    dayNotes.blur();
+    closeTaskEditor();
     selectedKey = key;
-    activeModal = "day";
     isEditingDay = false;
-    renderDay();
-    dayModal.classList.add("is-open");
-    dayModal.setAttribute("aria-hidden", "false");
-    document.body.classList.add("modal-open");
-    closeDay.focus();
+    renderCalendar();
   }
 
   function closeDayModal() {
     closeTaskEditor();
     activeModal = null;
-    dayModal.classList.remove("is-open");
-    dayModal.setAttribute("aria-hidden", "true");
     document.body.classList.remove("modal-open");
   }
 
@@ -2094,7 +2112,11 @@
     const status = dayStatus(day, entry);
     selectedWeekday.textContent = weekdayNames[sourceDay.date.getDay()];
     selectedDayNumber.textContent = sourceDay.date.getDate();
-    selectedDate.textContent = `${monthNames[sourceDay.date.getMonth()]} ${sourceDay.date.getFullYear()}`;
+    selectedDate.textContent = `${selectedKey === formatKey(today) ? "Сегодня" : weekdayNames[sourceDay.date.getDay()]}, ${formatDate(sourceDay.date)}${sourceDay.date.getFullYear() !== today.getFullYear() ? ` ${sourceDay.date.getFullYear()}` : ""}`;
+    const completed = day.tasks.filter((task) => entry.tasks[task.id]).length;
+    document.querySelector("#scheduleProgress").textContent = day.tasks.length
+      ? `${completed} из ${day.tasks.length} выполнено`
+      : "На этот день задач нет";
     selectedCalendarName.textContent = activeCalendar().name;
     loadPill.textContent = status.label;
     loadPill.className = `load-pill ${status.kind}`;
@@ -2114,21 +2136,26 @@
     if (dayNotes.readOnly) dayNotes.readOnly = false;
     taskList.innerHTML = "";
 
-    day.tasks.forEach((task) => {
+    const taskTime = (task) => String(task.meta || "").match(/(?:^|\s)([01]?\d|2[0-3]):([0-5]\d)/)?.slice(1).map((part) => part.padStart(2, "0")).join(":") || "";
+    const orderedTasks = day.tasks.map((task, index) => ({ task, index, time: taskTime(task) }))
+      .sort((a, b) => (a.time || "99:99").localeCompare(b.time || "99:99") || a.index - b.index);
+    orderedTasks.forEach(({ task, index, time }) => {
       const row = document.createElement("div");
       const done = Boolean(entry.tasks[task.id]);
       const type = taskTypeById(task.type);
       row.className = `task-row ${done ? "done" : ""} ${isEditingDay ? "is-editable" : ""}`;
       row.style.setProperty("--task-type-color", type.color);
       row.innerHTML = `
-        <button class="check-button" type="button" aria-label="Отметить задачу" ${isEditingDay ? "disabled" : ""}>${done ? "✓" : ""}</button>
-        <button class="task-content-button" type="button" ${isEditingDay ? "" : "disabled"} aria-label="Изменить задачу ${escapeAttribute(task.title)}">
+        <span class="schedule-time">${time || "Без времени"}</span>
+        <button class="check-button" type="button" aria-pressed="${done}" aria-label="${done ? "Снять отметку" : "Выполнить задачу"}: ${escapeAttribute(task.title)}"></button>
+        <button class="task-content-button" type="button" aria-label="Изменить задачу ${escapeAttribute(task.title)}">
           <span class="task-title-line">
             <span class="task-title">${escapeHtml(task.title)}</span>
             <span class="task-type-badge">${escapeHtml(type.name)}</span>
           </span>
           <span class="task-meta">${escapeHtml(task.meta)}</span>
         </button>
+        <button class="schedule-task-menu" type="button" aria-label="Действия с задачей ${escapeAttribute(task.title)}" title="Изменить или удалить">···</button>
       `;
       row.querySelector("button").addEventListener("click", () => {
         entry.tasks[task.id] = !entry.tasks[task.id];
@@ -2138,7 +2165,8 @@
         renderCalendar();
         renderStats();
       });
-      row.querySelector(".task-content-button").addEventListener("click", () => openTaskEditor(day.tasks.indexOf(task)));
+      row.querySelector(".task-content-button").addEventListener("click", () => openTaskEditor(index));
+      row.querySelector(".schedule-task-menu").addEventListener("click", () => openTaskEditor(index));
       taskList.appendChild(row);
     });
   }
@@ -2196,6 +2224,7 @@
   }
 
   function showTaskEditor() {
+    document.body.classList.add("modal-open");
     taskModal.classList.add("is-open");
     taskModal.setAttribute("aria-hidden", "false");
     requestAnimationFrame(() => taskTitleInput.focus());
@@ -2205,6 +2234,9 @@
     taskModal.classList.remove("is-open");
     taskModal.setAttribute("aria-hidden", "true");
     editingTaskIndex = null;
+    if (!activeModal && !calendarEditorModal.classList.contains("is-open")) {
+      document.body.classList.remove("modal-open");
+    }
   }
 
   function saveTaskFromEditor() {

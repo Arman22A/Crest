@@ -19,6 +19,133 @@
   background: var(--bg);
 }
 
+/* Calendar and daily agenda share one continuous page. */
+html:not([data-theme="knight"]) {
+  --bg: #f1f5f9;
+  --ink: #172033;
+  --muted: #637086;
+  --line: #e4eaf1;
+  --panel-soft: #f5f8fc;
+  --blue: #1677ff;
+  --blue-soft: #eaf3ff;
+  --green: #2cab52;
+  --green-soft: #eaf8ef;
+}
+
+body:not(.is-content-space) .workspace-switch.is-active { background: var(--blue); }
+.app-shell { padding-bottom: 100px; }
+.calendar-layout { grid-template-columns: 220px minmax(0, 1fr); gap: 0; }
+.calendar-rail { border-radius: 8px 0 0 8px; border-right: 0; padding: 14px 10px; }
+.calendar-panel { border-radius: 0 8px 8px 0; padding: 28px 30px; }
+.calendar-tab, .calendar-add-button {
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  min-height: 52px;
+  padding: 10px;
+  gap: 12px;
+  justify-items: start;
+}
+.calendar-tab span, .calendar-add-button span { font-size: 0.88rem; text-align: left; line-height: 1.4; }
+.calendar-tab .calendar-tab-name { white-space: normal; overflow-wrap: anywhere; }
+.calendar-tab .calendar-tab-streak { position: static; border: 0; background: transparent; box-shadow: none; }
+.calendar-tab::before { display: none; }
+.calendar-add-button { border: 0; }
+html:not([data-theme="knight"]) .calendar-tab.is-active { color: var(--blue); background: var(--blue-soft); border-color: transparent; }
+.month-toolbar { width: 100%; grid-template-columns: 40px minmax(0, 1fr) 40px auto; gap: 12px; }
+.month-copy p { display: none; }
+.month-copy h3 { font-size: 1.12rem; }
+.month-toolbar .month-arrow { border-radius: 6px; }
+.active-calendar-heading h2 { font-size: 1.55rem; }
+.calendar-context { border-bottom: 0; margin-bottom: 12px; }
+.calendar-grid .day-cell { min-height: 64px; height: 64px; }
+html:not([data-theme="knight"]) .calendar-grid .day-cell { border-color: transparent; background: transparent; box-shadow: none; }
+html:not([data-theme="knight"]) .day-number { width: 42px; height: 42px; border: 1px solid #dce3ec; box-shadow: none; }
+html:not([data-theme="knight"]) .day-cell.is-done .day-number { background: var(--green); border-color: var(--green); color: white; }
+html:not([data-theme="knight"]) .day-cell.is-today .day-number { outline: 1px solid var(--blue); outline-offset: 3px; }
+html:not([data-theme="knight"]) .day-cell.is-selected:not(.is-done) .day-number { background: var(--blue); border-color: var(--blue); color: white; }
+.day-cell.is-selected .day-number { outline: 2px solid var(--blue); outline-offset: 3px; }
+
+.day-schedule { margin-top: 26px; border-top: 1px solid var(--line); scroll-margin-top: 20px; }
+.day-schedule > .modal-backdrop,
+.day-schedule #closeDay,
+.day-schedule #selectedDayNumber,
+.day-schedule #selectedWeekday,
+.day-schedule #selectedCalendarName,
+.day-schedule #loadPill { display: none; }
+.day-schedule .day-panel,
+html[data-theme="knight"] .day-schedule .day-panel {
+  width: 100%; max-height: none; overflow: visible; padding: 22px 0 0;
+  border: 0; border-radius: 0; background: transparent; box-shadow: none; animation: none;
+  opacity: 1; transform: none;
+}
+.day-schedule .day-panel::before { display: none; }
+.day-schedule .day-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+.day-schedule .selected-day-date { display: block; min-width: 0; }
+.day-schedule #selectedDate { margin: 0; font-size: 1.15rem; line-height: 1.4; font-weight: 700; }
+.schedule-progress { margin: 4px 0 0; color: var(--muted); font-size: 0.86rem; }
+.day-schedule .day-actions { flex-shrink: 0; display: flex; align-items: center; gap: 6px; }
+.day-schedule #editDayButton { border: 0; background: transparent; padding: 8px; font-weight: 500; color: var(--muted); }
+.day-schedule .add-task-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: auto; min-height: 44px; margin: 0; padding: 8px; border: 0; background: transparent; color: var(--blue); font-weight: 600; white-space: nowrap; }
+.add-task-button > span:first-child { font-size: 1.6rem; line-height: 1; }
+.day-schedule .focus-line { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 0 0 14px; padding: 0; border: 0; border-radius: 0; background: transparent; font-size: 0.85rem; color: var(--muted); }
+.day-schedule .focus-line strong { font-weight: 500; }
+.day-schedule .task-list { gap: 0; margin-bottom: 20px; }
+.day-schedule .task-row,
+html[data-theme="knight"] .day-schedule .task-row {
+  grid-template-columns: 72px 36px minmax(0, 1fr) 36px;
+  gap: 10px; align-items: center; min-height: 64px; padding: 12px 0;
+  border: 0; border-bottom: 1px solid var(--line); border-radius: 0;
+  background: transparent; box-shadow: none; animation: none; transform: none;
+}
+.schedule-time { color: var(--muted); font-size: 0.83rem; font-variant-numeric: tabular-nums; }
+.day-schedule .check-button { width: 36px; height: 36px; border: 0; background: transparent; display: grid; place-items: center; }
+.day-schedule .check-button::before { content: ""; width: 20px; height: 20px; border: 1.5px solid #a3afc0; border-radius: 50%; }
+.day-schedule .task-row.done .check-button { background: transparent; }
+.day-schedule .task-row.done .check-button::before { background: var(--green); border-color: var(--green); }
+.day-schedule .task-title { font-size: 0.95rem; font-weight: 500; line-height: 1.5; text-decoration: none; overflow-wrap: anywhere; }
+.day-schedule .task-content-button { cursor: pointer; }
+.day-schedule .task-content-button::after { display: none; }
+.day-schedule .task-title-line { display: flex; flex-wrap: wrap; gap: 6px 12px; }
+.day-schedule .task-type-badge { color: var(--blue); background: transparent; border: 0; padding: 0; font-size: 0.75rem; }
+.day-schedule .task-meta { display: block; color: var(--muted); font-size: 0.8rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.day-schedule .task-meta:empty { display: none; }
+.schedule-task-menu { width: 36px; height: 40px; border: 0; background: transparent; color: var(--muted); font-size: 1.4rem; }
+.schedule-task-menu:hover, .day-schedule .task-content-button:hover { color: var(--blue); }
+.schedule-details { margin-top: 18px; }
+.schedule-details summary { color: var(--muted); font-size: 0.88rem; cursor: pointer; padding: 12px 0; }
+.schedule-details .notes-area { padding: 12px 0; grid-template-columns: minmax(0, 1fr); }
+.schedule-details textarea { min-height: 100px; border-radius: 8px; padding: 12px; font-size: 1rem; border: 1px solid var(--line); }
+.schedule-task-menu:focus-visible, .task-content-button:focus-visible, .schedule-details summary:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+html[data-theme="knight"] body:not(.is-content-space) .workspace-switch.is-active,
+html[data-theme="knight"] .day-schedule .add-task-button { color: #10202f; background: var(--blue); }
+
+@media (max-width: 760px) {
+  .calendar-layout { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .calendar-rail { border: 0; padding: 0; background: transparent; }
+  .calendar-tab, .calendar-add-button { grid-template-columns: 20px minmax(0, 1fr) auto; min-height: 46px; gap: 6px; padding: 8px 10px; }
+  .calendar-tab span, .calendar-add-button span { font-size: 0.78rem; }
+  .calendar-panel { border-radius: 8px; padding: 18px 14px; }
+  .active-calendar-heading h2 { font-size: 1.25rem; }
+  .active-calendar-heading .eyebrow { font-size: 0.7rem; }
+  .month-toolbar { grid-template-columns: 32px minmax(0, 1fr) 32px auto; gap: 6px; }
+  .month-toolbar .today-button { grid-column: auto; min-height: 36px; padding: 6px 8px; margin: 0; }
+  .month-toolbar .month-arrow { width: 32px; height: 36px; }
+  .month-copy h3 { font-size: 0.9rem; }
+  .calendar-grid .day-cell { min-height: 48px; height: 48px; }
+  html:not([data-theme="knight"]) .day-number { width: 34px; height: 34px; font-size: 0.84rem; }
+  .day-schedule { margin-top: 16px; }
+  .day-schedule .day-header { gap: 8px; align-items: start; }
+  .day-schedule #selectedDate { font-size: 1rem; }
+  .day-schedule .add-task-label { display: none; }
+  .day-schedule .add-task-button { width: 40px; height: 40px; min-height: 40px; padding: 0; border-radius: 50%; color: white; background: var(--blue); }
+  .day-schedule .day-actions { gap: 0; }
+  .day-schedule #editDayButton { font-size: 0.72rem; padding: 6px; }
+  .day-schedule .task-row, html[data-theme="knight"] .day-schedule .task-row { grid-template-columns: 50px 32px minmax(0, 1fr) 28px; gap: 6px; }
+  .day-schedule .check-button { width: 32px; }
+  .schedule-time { font-size: 0.72rem; }
+  .schedule-task-menu { width: 28px; }
+  .day-schedule .task-title { font-size: 0.86rem; }
+}
+
 /* Content studio */
 .workspace-switcher {
   display: flex;
@@ -5272,4 +5399,39 @@ html[data-theme="knight"] .content-editor-modal h2 {
     padding: 0;
     color: transparent;
   }
+}
+
+/* Final planner layout overrides. */
+.calendar-layout { grid-template-columns: 220px minmax(0, 1fr); gap: 0; }
+.calendar-rail { border-radius: 8px 0 0 8px; border-right: 0; padding: 14px 10px; }
+.calendar-panel { border-radius: 0 8px 8px 0; padding: 28px 30px; }
+.calendar-tab, .calendar-add-button {
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  min-height: 52px;
+  padding: 10px;
+  gap: 12px;
+  justify-items: start;
+}
+.calendar-tab span, .calendar-add-button span { font-size: 0.88rem; text-align: left; line-height: 1.4; }
+.calendar-tab .calendar-tab-streak { position: static; border: 0; background: transparent; box-shadow: none; }
+.calendar-context { border-bottom: 0; margin-bottom: 12px; }
+.month-toolbar { width: 100%; grid-template-columns: 40px minmax(0, 1fr) 40px auto; gap: 12px; }
+.month-copy p { display: none; }
+.calendar-grid .day-cell { min-height: 64px; height: 64px; }
+html:not([data-theme="knight"]) .calendar-grid .day-cell { border-color: transparent; background: transparent; box-shadow: none; }
+html:not([data-theme="knight"]) .day-number { width: 42px; height: 42px; border: 1px solid #dce3ec; box-shadow: none; }
+html:not([data-theme="knight"]) .day-cell.is-selected:not(.is-done) .day-number { color: white; background: var(--blue); border-color: var(--blue); }
+.day-cell.is-selected .day-number { outline: 2px solid var(--blue); outline-offset: 3px; }
+.day-schedule .selected-day-date #selectedWeekday { display: none; }
+
+@media (max-width: 760px) {
+  .calendar-layout { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .calendar-rail { border: 0; padding: 0; background: transparent; }
+  .calendar-tab, .calendar-add-button { grid-template-columns: 20px minmax(0, 1fr) auto; min-height: 46px; gap: 6px; padding: 8px 10px; }
+  .calendar-tab span, .calendar-add-button span { font-size: 0.78rem; }
+  .calendar-panel { border-radius: 8px; padding: 18px 14px; }
+  .month-toolbar { grid-template-columns: 32px minmax(0, 1fr) 32px auto; gap: 6px; }
+  .month-toolbar .today-button { grid-column: auto; min-height: 36px; padding: 6px 8px; margin: 0; }
+  .calendar-grid .day-cell { min-height: 48px; height: 48px; }
+  html:not([data-theme="knight"]) .day-number { width: 34px; height: 34px; font-size: 0.84rem; }
 }
