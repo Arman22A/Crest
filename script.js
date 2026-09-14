@@ -1510,7 +1510,11 @@
       button.style.setProperty("--calendar-color", calendar.color);
       button.dataset.calendarId = calendar.id;
       button.setAttribute("aria-pressed", String(active));
-      button.setAttribute("aria-label", `Открыть календарь ${calendar.name}`);
+      button.setAttribute(
+        "aria-label",
+        active ? `Настроить календарь ${calendar.name}` : `Открыть календарь ${calendar.name}`
+      );
+      button.title = active ? "Нажмите, чтобы изменить или удалить календарь" : `Открыть ${calendar.name}`;
       const streak = calculateCalendarStreak(calendar.id);
       button.innerHTML = `
         ${calendarIconSvg(calendar.icon)}
@@ -1520,7 +1524,13 @@
           <strong>${streak}</strong>
         </span>
       `;
-      button.addEventListener("click", () => switchCalendar(calendar.id));
+      button.addEventListener("click", () => {
+        if (calendar.id === state.activeCalendarId) {
+          openCalendarEditor(calendar.id);
+          return;
+        }
+        switchCalendar(calendar.id);
+      });
       calendarTabs.appendChild(button);
     });
 
@@ -3908,7 +3918,7 @@
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("sw.js?v=44").then((registration) => registration.update()).catch(() => {});
+      navigator.serviceWorker.register("sw.js?v=46").then((registration) => registration.update()).catch(() => {});
     });
   }
 })();
