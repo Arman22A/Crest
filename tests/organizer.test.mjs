@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import "../organizer.js";
+import "../supabase/functions/_shared/organizer.js";
 
 const { weighted, ratio, stability, habitTotals, periodKeys, timeDistribution } = globalThis.CrestOrganizer;
 

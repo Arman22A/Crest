@@ -44,3 +44,20 @@ test("agent move preserves task identity and leaves the original payload untouch
   assert.equal(store.entries[to].tasks.original, true);
   assert.equal(store.entries[from].notes, "Private");
 });
+
+test("agent and analytics share recurring habits and the five calculation areas", () => {
+  const data = fixture();
+  data.habitsV2 = { cold: { id: "cold", name: "Cold shower", versions: [
+    { from, frequency: "daily", days: [], every: 1, unit: "fact", amount: 1, mode: "auto" }
+  ] } };
+  const read = executeAgentAction(data, "schedule.read", { start: from, end: from }, now);
+  const habit = read.result.tasks.find(({ id }) => id === `habit:cold:${from}`);
+  assert.equal(habit.done, false);
+  const { payload } = executeAgentAction(data, "task.complete", { date: from, id: habit.id, done: true }, now);
+  const { result } = executeAgentAction(payload, "analytics.read", { start: from, end: from }, now);
+  assert.equal(result.completed, 2);
+  assert.deepEqual(result.habits, [{ name: "Cold shower", actual: 1, target: 1, score: 100 }]);
+  assert.equal(result.kpi, 100);
+  assert.equal(result.restDays, 0);
+  assert.equal(result.time[0].minutes, 1440);
+});

@@ -121,5 +121,50 @@
     return Array.from(totals, ([type, minutes]) => ({ type, minutes }));
   }
 
-  globalThis.CrestOrganizer = { shift, weekday, weighted, ratio, stability, habitRule, due, autoDue, habitTotals, periodKeys, timeDistribution };
+  function interval(task) {
+    let start = task.startTime;
+    let end = task.endTime;
+    if (!Object.hasOwn(task, "startTime") && !Object.hasOwn(task, "endTime")) {
+      const match = String(task.meta || "").match(/(?:^|\s)([01]?\d|2[0-3]):([0-5]\d)\s*[-–—]\s*([01]?\d|2[0-3]):([0-5]\d)(?!\d)/);
+      if (match) {
+        start = match[1].padStart(2, "0") + ":" + match[2];
+        end = match[3].padStart(2, "0") + ":" + match[4];
+      }
+    }
+    const time = /^([01]\d|2[0-3]):[0-5]\d$/;
+    if (!time.test(start) || !time.test(end) || start === end) return null;
+    const minutes = (clock) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3));
+    const from = minutes(start), to = minutes(end);
+    return { start: from, end: to + (to < from ? 1440 : 0) };
+  }
+
+  function analyze(keys, current, rowsFor, habits, valueFor, restFor) {
+    const elapsed = keys.filter((key) => key <= current);
+    const readHabits = (dates, length) => habits.map((habit) => ({
+      name: habit.name,
+      ...habitTotals(habit, dates.filter((key) => !habit.archivedAt || key < habit.archivedAt), valueFor, length)
+    })).filter((item) => item.target > 0);
+    const baseFor = (dates, length = dates.length) => {
+      const rows = dates.filter((key) => !restFor(key)).flatMap(rowsFor);
+      const challenge = rows.filter(({ task }) => task.challenge);
+      const done = rows.filter((row) => row.done).length;
+      const progress = readHabits(dates, length);
+      const average = progress.length ? progress.reduce((sum, item) => sum + item.score, 0) / progress.length : null;
+      return { values: [ratio(done, rows.length), ratio(challenge.filter((row) => row.done).length, challenge.length), average],
+        done, total: rows.length, habits: progress };
+    };
+    const base = baseFor(elapsed, keys.length);
+    const daily = (key) => key > current || restFor(key) ? null : weighted(baseFor([key]).values);
+    const series = keys.map(daily);
+    const stabilitySeries = keys.length === 1 && elapsed.length
+      ? periodKeys(shift(elapsed[0], -6), elapsed[0]).map(daily) : series;
+    const rests = elapsed.map(restFor).filter(Boolean);
+    return { ...base, series,
+      kpi: keys.length === 1 && restFor(keys[0]) ? null : weighted([...base.values, stability(stabilitySeries)]),
+      time: timeDistribution(keys, rowsFor, interval),
+      restDays: rests.length, elapsed: elapsed.length, restPeriods: new Set(rests.map(({ id }) => id)).size };
+  }
+
+  globalThis.CrestOrganizer = { shift, weekday, weighted, ratio, stability, habitRule, due, autoDue, habitTotals,
+    periodKeys, timeDistribution, interval, analyze };
 })();

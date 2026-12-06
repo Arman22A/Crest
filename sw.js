@@ -1,12 +1,12 @@
-const cacheName = "crest-v2.0-dev.7";
+const cacheName = "crest-v2.0-dev.8";
 const vapidPublicKey = "BA1j44cNJV6QoirknYZOiFPQaLiygwxyVmRbaFCcIm3V5lFmTeM-S1SgctoZXNNR5makhB7ip44OcXjDXNMeRQc";
 const assets = [
   "./",
   "./index.html",
-  "./styles.css?v=2.0-dev.7",
+  "./styles.css?v=2.0-dev.8",
   "./vendor/supabase-2.110.3.js?v=30",
-  "./organizer.js?v=2.0-dev.7",
-  "./script.js?v=2.0-dev.7",
+  "./supabase/functions/_shared/organizer.js?v=2.0-dev.8",
+  "./script.js?v=2.0-dev.8",
   "./manifest.webmanifest?v=2",
   "./crest-star.svg",
   "./icon-192.png?v=2",

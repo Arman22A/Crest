@@ -17,7 +17,7 @@ separately. Browser verification confirmed zero requests to production Supabase.
 | 10. Search | Full-screen search and type filters. Archived habits are included. Results for tasks are capped at 100. |
 | 11. Settings | Appearance, device options, backup and export controls available. |
 | 12. Security and data | Existing sign-in plus Passkey UI, session-bound RLS, device RPCs, and scheduled/manual backups. Password sign-in, sync, and backup round-trip run on CI. Production Passkey setup, actual device tests, and timed backup execution remain. |
-| 13. Integrations | Isolated HTTP test covers credentials, MCP initialize and call, approval, execution, and replay rejection. Agent read still covers persisted agenda rows and schedule totals; virtual recurrence and the full analytics summary remain. Verify with a real MCP client. |
+| 13. Integrations | Isolated HTTP test covers credentials, MCP initialize and call, approval, execution, and replay rejection. New scheduled habits and analytics share the browser calculation module. Legacy generated template rows and real MCP client compatibility still require verification. |
 | 14. Adaptation | Browser checks at 360, 390, 768, 1024, and 1440 px. Real iPhone and tablet checks remain. |
 | 15. Motion | Major transitions and reduced motion are implemented. Timing and tactile checks on devices remain. |
 | 16. Removal | Content studio UI and editing code removed. Existing content, goals, notes, energy, and calendar stores remain part of the backup format. Some inaccessible legacy settings markup and helper code remain. |

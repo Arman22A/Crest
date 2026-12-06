@@ -2661,40 +2661,13 @@
   }
 
   function periodAnalysis(keys) {
-    const current = formatKey(today);
-    const elapsed = keys.filter((key) => key <= current);
     const rowsCache = new Map();
     const rowsFor = (key) => {
       if (!rowsCache.has(key)) rowsCache.set(key, agendaRows(key, { includeRestHidden: true }));
       return rowsCache.get(key);
     };
-    const habits = allHabits();
-    const getHabits = (dates) => habits.map((habit) => ({
-      name: habit.name, ...organizer.habitTotals(habit,
-        dates.filter((key) => !habit.archivedAt || key < habit.archivedAt),
-        (item, key) => habitValue(item, key, rowsFor(key)), dates.length)
-    })).filter((item) => item.target > 0);
-    const averageHabits = (items) => items.length ? items.reduce((sum, item) => sum + item.score, 0) / items.length : null;
-    const baseFor = (dayKeys) => {
-      const rows = dayKeys.filter((key) => !restFor(key)).flatMap(rowsFor);
-      const challenge = rows.filter(({ task }) => task.challenge);
-      const done = rows.filter((row) => row.done).length;
-      return { values: [organizer.ratio(done, rows.length),
-        organizer.ratio(challenge.filter((row) => row.done).length, challenge.length),
-        averageHabits(getHabits(dayKeys))], done, total: rows.length };
-    };
-    const base = baseFor(elapsed);
-    const stabilityKeys = keys.length === 1 && elapsed.length
-      ? organizer.periodKeys(organizer.shift(elapsed[0], -6), elapsed[0]) : elapsed;
-    const daily = (key) => key > current || restFor(key) ? null : organizer.weighted(baseFor([key]).values);
-    const series = keys.map(daily);
-    const periods = new Set(elapsed.map((key) => restFor(key)?.id).filter(Boolean));
-    const restDays = elapsed.filter((key) => restFor(key)).length;
-    return { ...base, habits: getHabits(elapsed), series,
-      kpi: elapsed.length === 1 && restFor(elapsed[0]) ? null
-        : organizer.weighted([...base.values, organizer.stability(stabilityKeys.map(daily))]),
-      time: organizer.timeDistribution(keys, rowsFor, scheduleInterval),
-      restDays, elapsed: elapsed.length, restPeriods: periods.size };
+    return organizer.analyze(keys, formatKey(today), rowsFor, allHabits(),
+      (habit, key) => habitValue(habit, key, rowsFor(key)), restFor);
   }
 
   function renderAnalytics() {
@@ -4507,7 +4480,7 @@
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("sw.js?v=2.0-dev.7").then((registration) => registration.update()).catch(() => {});
+      navigator.serviceWorker.register("sw.js?v=2.0-dev.8").then((registration) => registration.update()).catch(() => {});
     });
   }
 })();
