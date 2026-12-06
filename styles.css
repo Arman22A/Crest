@@ -2575,49 +2575,6 @@ textarea:focus,
   }
 }
 
-/* Calendar completion states v42 */
-
-html:not([data-theme="knight"]) .day-number {
-  position: relative;
-  width: 38px;
-  height: 38px;
-  border: 1px solid #d9dee7;
-  color: #253047;
-  background: #ffffff;
-  box-shadow: 0 2px 7px rgba(36, 48, 70, 0.1), inset 0 0 0 1px rgba(255, 255, 255, 0.72);
-}
-
-html:not([data-theme="knight"]) .day-cell.is-today .day-number {
-  color: #253047;
-  border-color: #ffffff;
-  outline: 2px solid var(--calendar-accent);
-  outline-offset: 3px;
-  background: #ffffff;
-  box-shadow: 0 0 0 5px rgba(40, 111, 180, 0.09), 0 0 16px rgba(40, 111, 180, 0.24);
-}
-
-html:not([data-theme="knight"]) .day-cell.is-done .day-number {
-  border-color: #2f865d;
-  color: #ffffff;
-  background: #2f865d;
-  box-shadow: 0 3px 9px rgba(47, 134, 93, 0.22);
-}
-
-html:not([data-theme="knight"]) .day-cell.is-today.is-done .day-number {
-  border-color: #2f865d;
-  color: #ffffff;
-  outline-color: var(--calendar-accent);
-  background: #2f865d;
-}
-
-@media (max-width: 560px) {
-  html:not([data-theme="knight"]) .day-number {
-    width: 34px;
-    height: 34px;
-    font-size: 0.88rem;
-  }
-}
-
 /* Final planner layout overrides. */
 .calendar-layout { grid-template-columns: 220px minmax(0, 1fr); gap: 0; }
 .calendar-rail { border-radius: 8px 0 0 8px; border-right: 0; padding: 14px 10px; }
@@ -2714,7 +2671,7 @@ html:not([data-theme="knight"]) .day-cell.is-selected:not(.is-done) .day-number 
 .schedule-empty { color: var(--muted); font-size: 0.9rem; }
 .task-challenge-tag { display: block; color: var(--gold); font-size: 0.75rem; }
 
-.planner-calendar .calendar-grid .day-cell .day-number {
+html[data-theme] .planner-calendar .calendar-grid .day-cell .day-number {
   position: relative;
   border-color: transparent;
   background: transparent;
@@ -2723,11 +2680,10 @@ html:not([data-theme="knight"]) .day-cell.is-selected:not(.is-done) .day-number 
   outline: 0;
 }
 .planner-calendar .calendar-grid .day-cell.is-today .day-number { font-weight: 800; }
-.planner-calendar .calendar-grid .day-cell.is-selected .day-number {
+html[data-theme] .planner-calendar .calendar-grid .day-cell.is-selected .day-number {
   background: var(--blue-soft);
   color: var(--blue);
-  outline: 1px solid var(--blue);
-  outline-offset: 1px;
+  outline: 0;
 }
 .day-progress-ring {
   position: absolute;
