@@ -11,7 +11,7 @@
     <link rel="icon" href="crest-star.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="apple-touch-icon.png?v=2">
     <link rel="manifest" href="manifest.webmanifest?v=2">
-    <link rel="stylesheet" href="styles.css?v=2.0-dev.9">
+    <link rel="stylesheet" href="styles.css?v=2.0-dev.10">
   </head>
   <body>
     <div class="auth-screen" id="authScreen" aria-live="polite">
@@ -81,11 +81,12 @@
 
       <div class="organizer-layout">
       <nav class="organizer-nav" aria-label="Разделы Crest">
-        <button type="button" id="openRailSearch"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4 4"/></svg><span>Поиск</span></button>
-        <button type="button" data-organizer-page="calendar" aria-current="page"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v5m10-5v5M3 11h18"/></svg><span>Календарь</span></button>
-        <button type="button" data-organizer-page="habits"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 7H7a4 4 0 0 0-4 4m13-8 4 4-4 4M4 17h13a4 4 0 0 0 4-4m-13 8-4-4 4-4"/></svg><span>Привычки</span></button>
-        <button type="button" data-organizer-page="analytics"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3v18h18M7 16l4-5 4 2 5-7"/></svg><span>Аналитика</span></button>
-        <button type="button" id="openRailSettings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6m-6 0v6"/></svg><span>Настройки</span></button>
+        <img class="organizer-rail-logo" src="crest-star.svg" alt="">
+        <button type="button" id="openRailSearch" title="Поиск"><span class="crest-nav-icon" aria-hidden="true"></span><span>Поиск</span></button>
+        <button type="button" data-organizer-page="calendar" aria-current="page" title="Календарь"><span class="crest-nav-icon" aria-hidden="true"></span><span>Календарь</span></button>
+        <button type="button" data-organizer-page="habits" title="Привычки"><span class="crest-nav-icon" aria-hidden="true"></span><span>Привычки</span></button>
+        <button type="button" data-organizer-page="analytics" title="Аналитика"><span class="crest-nav-icon" aria-hidden="true"></span><span>Аналитика</span></button>
+        <button type="button" id="openRailSettings" data-organizer-page="settings" title="Настройки"><span class="crest-nav-icon" aria-hidden="true"></span><span>Настройки</span></button>
         <div class="organizer-rail-handle" id="organizerRailHandle" role="separator" aria-orientation="vertical" aria-label="Ширина панели" tabindex="0"></div>
       </nav>
       <div class="organizer-pages">
@@ -125,7 +126,7 @@
 
           <div class="planner-columns">
           <div class="planner-calendar">
-          <label class="calendar-scale">
+          <label class="calendar-scale visually-hidden">
             <span>Масштаб</span>
             <select id="calendarScale">
               <option value="day">День</option>
@@ -140,10 +141,15 @@
             <button class="icon-button month-arrow" id="previousMonth" type="button" aria-label="Предыдущий месяц" title="Предыдущий месяц">‹</button>
             <div class="month-copy">
               <p>Выбери дату</p>
-              <h3 id="monthTitle">Июль 2026</h3>
+              <h3><button id="monthTitle" type="button" aria-label="Выбрать масштаб и перейти к сегодняшнему дню">Июль 2026</button></h3>
             </div>
             <button class="icon-button month-arrow" id="nextMonth" type="button" aria-label="Следующий месяц" title="Следующий месяц">›</button>
             <button class="secondary-button compact-button today-button" id="todayButton" type="button">Сегодня</button>
+          </div>
+          <div class="calendar-period-tabs" role="group" aria-label="Масштаб календаря">
+            <button type="button" data-calendar-scale="day">День</button>
+            <button type="button" data-calendar-scale="week">Неделя</button>
+            <button type="button" data-calendar-scale="month" aria-pressed="true">Месяц</button>
           </div>
 
           <div class="weekdays" id="calendarWeekdays" aria-hidden="true">
@@ -163,12 +169,18 @@
       </div>
       <section id="habitSpace" class="organizer-page" hidden></section>
       <section id="analyticsSpace" class="organizer-page" hidden></section>
+      <section id="settingsSpace" class="organizer-page" aria-labelledby="settingsHeading" hidden></section>
       </div>
       </div>
 
     </main>
     <dialog class="organizer-dialog" id="organizerDialog"></dialog>
     <dialog class="organizer-dialog organizer-search" id="organizerSearch"></dialog>
+    <div class="schedule-task-actions" id="taskActions" popover aria-label="Действия с задачей">
+      <button type="button" data-task-action="edit">Редактировать</button>
+      <button type="button" data-task-action="move">Перенести</button>
+      <button type="button" data-task-action="delete">Удалить</button>
+    </div>
 
     <div class="profile-modal" id="profileModal" aria-hidden="true">
       <button class="modal-backdrop" id="profileBackdrop" type="button" aria-label="Закрыть окно профиля"></button>
@@ -427,9 +439,9 @@
 
         <div class="task-list" id="taskList"></div>
         <div class="rest-banner" id="restBanner" hidden>
-          <svg aria-hidden="true" viewBox="0 0 220 100"><path d="M121 9 A33 33 0 1 0 153 53 A29 29 0 0 1 121 9Z M12 82 Q55 65 100 82 T208 82 M40 94 Q90 80 145 94" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>
+          <svg class="rest-illustration" aria-hidden="true" viewBox="0 0 160 110"><ellipse cx="80" cy="53" rx="59" ry="48" fill="currentColor" opacity=".05"/><path d="M82 15C51 15 40 39 47 57c9 24 47 28 68 3-28-4-43-23-33-45Z M27 10v10m-5-5h10M123 15v14m-7-7h14m13 16v9m-5-4.5h10M4 83h152M24 96h112M49 108h62" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <strong>Приятного отдыха!</strong><span id="restDayIndex"></span>
-          <button class="secondary-button compact-button" id="manageRestButton" type="button">Управление отдыхом</button>
+          <button class="text-button" id="manageRestButton" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7h8m6 0h4M3 17h4m6 0h8"/><circle cx="14" cy="7" r="3"/><circle cx="10" cy="17" r="3"/></svg>Управление отдыхом</button>
         </div>
         <button class="add-task-button" id="addTaskButton" type="button" aria-label="Добавить задачу" title="Добавить задачу"><span aria-hidden="true">+</span><span class="add-task-label">Добавить задачу</span></button>
 
@@ -445,21 +457,28 @@
       </section>
     </div>
 
-    <div class="task-modal" id="taskModal" aria-hidden="true">
+    <div class="task-modal" id="taskModal" aria-hidden="true" inert>
       <button class="modal-backdrop" id="taskModalBackdrop" type="button" aria-label="Закрыть редактор задачи"></button>
       <section class="task-panel" role="dialog" aria-modal="true" aria-labelledby="taskEditorTitle">
         <div class="task-editor-header">
           <div>
             <p class="eyebrow" id="taskEditorEyebrow">Задача</p>
-            <h2 id="taskEditorTitle">Изменить задачу</h2>
+            <h2 id="taskEditorTitle" tabindex="-1">Изменить задачу</h2>
           </div>
           <button class="icon-button close-button" id="closeTaskEditor" type="button" aria-label="Закрыть редактор" title="Закрыть">×</button>
         </div>
         <div class="task-form">
           <label for="taskTitleInput">
             <span>Название</span>
-            <input id="taskTitleInput" type="text" autocomplete="off">
+            <input id="taskTitleInput" type="text" autocomplete="off" placeholder="Введите название">
           </label>
+          <div class="task-type-field">
+            <span>Категория</span>
+            <span class="task-type-control">
+              <select id="taskTypeInput" aria-label="Тип записи"></select>
+              <button class="icon-button add-type-button" id="addTaskTypeButton" type="button" aria-label="Добавить тип" title="Добавить свой тип">+</button>
+            </span>
+          </div>
           <label for="taskDateInput">
             <span>Дата</span>
             <input id="taskDateInput" type="date" min="1000-01-01" max="9999-12-31" required>
@@ -478,18 +497,12 @@
           </div>
           <label for="taskMetaInput">
             <span>Описание</span>
-            <textarea id="taskMetaInput" rows="3"></textarea>
+            <textarea id="taskMetaInput" rows="2" placeholder="Необязательно"></textarea>
           </label>
-          <div class="task-type-field">
-            <span>Тип</span>
-            <span class="task-type-control">
-              <select id="taskTypeInput" aria-label="Тип записи"></select>
-              <button class="icon-button add-type-button" id="addTaskTypeButton" type="button" aria-label="Добавить тип" title="Добавить свой тип">+</button>
-            </span>
-          </div>
           <label class="task-challenge" for="taskChallengeInput">
-            <input id="taskChallengeInput" type="checkbox">
-            <span>Задача на преодоление</span>
+            <span class="task-challenge-icon" aria-hidden="true"></span>
+            <span>Задача на преодоление<small>Не хочу выполнять, но считаю необходимым.</small></span>
+            <input id="taskChallengeInput" type="checkbox" class="settings-switch" role="switch">
           </label>
           <div class="new-task-type" id="newTaskTypeEditor" hidden>
             <input id="newTaskTypeName" type="text" maxlength="24" autocomplete="off" placeholder="Название нового типа">
@@ -541,6 +554,7 @@
 
     <script src="vendor/supabase-2.110.3.js?v=30"></script>
     <script src="supabase/functions/_shared/organizer.js?v=2.0-dev.8"></script>
-    <script src="script.js?v=2.0-dev.9"></script>
+    <script src="settings.js?v=2.0-dev.10"></script>
+    <script src="script.js?v=2.0-dev.10"></script>
   </body>
 </html>

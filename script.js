@@ -64,8 +64,10 @@
   const calendarGrid = document.querySelector("#calendarGrid");
   const habitSpace = document.querySelector("#habitSpace");
   const analyticsSpace = document.querySelector("#analyticsSpace");
+  const settingsSpace = document.querySelector("#settingsSpace");
   const organizerDialog = document.querySelector("#organizerDialog");
   const organizerSearch = document.querySelector("#organizerSearch");
+  const taskActions = document.querySelector("#taskActions");
   const calendarScaleInput = document.querySelector("#calendarScale");
   const calendarWeekdays = document.querySelector("#calendarWeekdays");
   const calendarTabs = document.querySelector("#calendarTabs");
@@ -187,7 +189,6 @@
   });
   document.querySelector("#openOrganizerSearch").addEventListener("click", openOrganizerSearch);
   document.querySelector("#openRailSearch").addEventListener("click", openOrganizerSearch);
-  document.querySelector("#openRailSettings").addEventListener("click", openProfile);
   bindOrganizerRail();
   dayModal.className = "day-schedule";
   dayModal.setAttribute("aria-hidden", "false");
@@ -213,12 +214,24 @@
   }
   if ("clearAppBadge" in navigator) navigator.clearAppBadge().catch(() => {});
 
-  profileButton.addEventListener("click", openProfile);
+  profileButton.addEventListener("click", () => showOrganizerPage("settings"));
   addCalendarButton.addEventListener("click", () => openCalendarEditor());
   settingsAddCalendarButton.addEventListener("click", () => openCalendarEditor());
   previousMonthButton.addEventListener("click", () => changeCalendarPeriod(-1));
   nextMonthButton.addEventListener("click", () => changeCalendarPeriod(1));
+  monthTitle.onclick = () => {
+    showOrganizerDialog("Масштаб календаря", `<div class="organizer-form">${[...calendarScaleInput.options].map((option) =>
+      `<button class="secondary-button" type="button" data-scale-choice="${option.value}" aria-pressed="${option.value === calendarScale}">${option.textContent}</button>`
+    ).join("")}<button class="secondary-button" type="button" data-go-today>Сегодня</button></div>`);
+    organizerDialog.querySelectorAll("[data-scale-choice]").forEach((button) => {
+      button.onclick = () => { organizerDialog.close(); setCalendarScale(button.dataset.scaleChoice); };
+    });
+    organizerDialog.querySelector("[data-go-today]").onclick = () => { organizerDialog.close(); goToToday(); };
+  };
   calendarScaleInput.addEventListener("change", () => setCalendarScale(calendarScaleInput.value));
+  document.querySelectorAll("[data-calendar-scale]").forEach((button) => {
+    button.onclick = () => setCalendarScale(button.dataset.calendarScale);
+  });
   todayButton.addEventListener("click", goToToday);
   calendarGrid.addEventListener("touchstart", handleCalendarTouchStart, { passive: true });
   calendarGrid.addEventListener("touchmove", handleCalendarTouchMove, { passive: false });
@@ -262,6 +275,25 @@
   document.querySelector("#showOrganizerAgents").onclick = openOrganizerAgents;
   const lockSetting = document.querySelector("#screenLockSetting");
   lockSetting.onchange = () => localStorage.setItem(`${storageKey}:lock-v2`, lockSetting.value);
+  const settings = window.CrestSettings.mount(settingsSpace, {
+    state, localPreview, escapeHtml, authClient, account: () => !screenLocked && currentSession,
+    setTheme: (theme) => applyTheme(theme, { save: true }), setAccent: (accent) => applyAccent(accent, { save: true }),
+    setHaptics: (enabled) => {
+      state.haptics = enabled;
+      state.hapticsUpdatedAt = new Date().toISOString();
+      saveState();
+    },
+    lockValue: () => localStorage.getItem(`${storageKey}:lock-v2`) || "0",
+    setLock: (value) => { lockSetting.value = value; lockSetting.onchange(); },
+    logout: logoutAccount, sync: () => pullCloudState({ pushIfEmpty: true }),
+    syncStatus: () => syncStatus.textContent, rpc: organizerRpc,
+    agentUrl: `${supabaseUrl}/functions/v1/crest-agent-api`,
+    backupPayload: organizerBackupPayload, validBackup: validOrganizerBackup, localBackups: readOrganizerBackups,
+    makeLocalBackup: makeOrganizerBackup, restore: restoreOrganizerBackup,
+    push: pushCloudState, download: downloadOrganizerFile, exportCsv: exportOrganizerCsv,
+    printAnalytics: () => { showOrganizerPage("analytics"); window.print(); },
+    passkeySupported: () => Boolean(window.PublicKeyCredential && authClient?.auth?.passkey)
+  });
   document.querySelector("#exportOrganizerCsv").onclick = exportOrganizerCsv;
   document.querySelector("#printOrganizerAnalytics").onclick = () => {
     closeProfileModal();
@@ -468,6 +500,7 @@
 
   function showSignedOut(message, type) {
     currentSession = null;
+    if (organizerPage === "settings") showOrganizerPage("calendar");
     setAuthenticatedUi(false);
     if (cloudPullTimer) clearInterval(cloudPullTimer);
     cloudPullTimer = null;
@@ -1672,6 +1705,9 @@
   }
 
   function renderCalendar() {
+    document.querySelectorAll("[data-calendar-scale]").forEach((button) => {
+      button.setAttribute("aria-pressed", String(calendarScale === button.dataset.calendarScale));
+    });
     calendarGrid.innerHTML = "";
     const { dates, periods, offset, title } = calendarPeriod(calendarAnchor, calendarScale);
     monthTitle.textContent = title;
@@ -2224,6 +2260,7 @@
     const rest = restFor(selectedKey);
     const restBanner = document.querySelector("#restBanner");
     restBanner.hidden = !rest;
+    planningSpace.classList.toggle("is-resting", Boolean(rest));
     if (rest) {
       const count = organizer.periodKeys(rest.start, rest.end).length;
       const dayNumber = organizer.periodKeys(rest.start, selectedKey).length;
@@ -2247,12 +2284,11 @@
       row.style.setProperty("--task-type-color", type.color);
       row.innerHTML = `
         <span class="schedule-time">${start ? `<time>${start}</time>` : "Без времени"}${end ? `<time>${end}</time>` : ""}</span>
-        <button class="task-content-button" type="button" aria-label="Изменить задачу ${escapeAttribute(task.title)}">
+        <button class="task-content-button" type="button" aria-haspopup="true" aria-label="Действия с задачей ${escapeAttribute(task.title)}">
           <span class="task-title-line">
-            <span class="task-title">${escapeHtml(task.title)}</span>
+            <span class="task-title">${escapeHtml(task.title)}${task.challenge ? ' <span class="task-challenge-tag" role="img" aria-label="Преодоление" title="Преодоление"></span>' : ""}</span>
             <span class="task-type-badge">${escapeHtml(type.name)}</span>
           </span>
-          ${task.challenge ? '<span class="task-challenge-tag">Преодоление</span>' : ""}
           <span class="task-meta">${escapeHtml(task.meta)}</span>
         </button>
         <button class="check-button" type="button" aria-pressed="${done}" aria-label="${done ? "Снять отметку" : "Выполнить задачу"}: ${escapeAttribute(task.title)}"></button>
@@ -2267,7 +2303,12 @@
         renderCalendar();
         renderStats();
       });
-      row.querySelector(".task-content-button").addEventListener("click", () => openTaskEditor(task.id, calendarId));
+      const taskButton = row.querySelector(".task-content-button");
+      taskButton.addEventListener("click", () => openTaskActions(taskButton, task.id, calendarId));
+      taskButton.addEventListener("contextmenu", (event) => {
+        event.preventDefault();
+        openTaskActions(taskButton, task.id, calendarId);
+      });
       taskList.appendChild(row);
     });
   }
@@ -2392,10 +2433,14 @@
   }
 
   function showOrganizerPage(page) {
+    taskActions.hidePopover?.();
+    if (taskModal.classList.contains("is-open")) closeTaskEditor();
+    if (organizerPage === "settings" && page !== "settings") settings.close();
     organizerPage = page;
     planningSpace.hidden = page !== "calendar";
     habitSpace.hidden = page !== "habits";
     analyticsSpace.hidden = page !== "analytics";
+    settingsSpace.hidden = page !== "settings";
     document.querySelectorAll("[data-organizer-page]").forEach((button) => {
       if (button.dataset.organizerPage === page) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
@@ -2403,6 +2448,7 @@
     if (page === "habits") renderHabits();
     if (page === "analytics") renderAnalytics();
     if (page === "calendar") renderCalendar();
+    if (page === "settings") settings.open();
   }
 
   function bindOrganizerRail() {
@@ -2416,32 +2462,33 @@
     };
     const finish = (value) => {
       layout.classList.remove("rail-dragging");
-      width(value < 45 ? 10 : 90);
-      nav.querySelectorAll("button").forEach((button) => { button.inert = value < 45; });
+      width(value < 35 ? 10 : 60);
+      nav.querySelectorAll("button").forEach((button) => { button.inert = value < 35; });
       start = null;
     };
     handle.setAttribute("aria-valuemin", "10");
-    handle.setAttribute("aria-valuemax", "90");
-    width(90);
+    handle.setAttribute("aria-valuemax", "60");
+    width(60);
     handle.addEventListener("pointerdown", (event) => {
       if (event.button !== 0) return;
       start = { x: event.clientX, width: nav.getBoundingClientRect().width };
       handle.setPointerCapture(event.pointerId);
       layout.classList.add("rail-dragging");
     });
-    const update = (event) => Math.min(90, Math.max(10, start.width + event.clientX - start.x));
+    const update = (event) => Math.min(60, Math.max(10, start.width + event.clientX - start.x));
     handle.addEventListener("pointermove", (event) => { if (start) width(update(event)); });
     handle.addEventListener("pointerup", (event) => { if (start) finish(update(event)); });
     handle.addEventListener("pointercancel", () => { if (start) finish(start.width); });
     handle.addEventListener("keydown", (event) => {
       if (!["ArrowLeft", "ArrowRight", "Enter"].includes(event.key)) return;
       event.preventDefault();
-      finish(event.key === "ArrowRight" || (event.key === "Enter" && handle.getAttribute("aria-valuenow") === "10") ? 90 : 10);
+      finish(event.key === "ArrowRight" || (event.key === "Enter" && handle.getAttribute("aria-valuenow") === "10") ? 60 : 10);
     });
-    window.matchMedia("(max-width: 760px)").addEventListener("change", (event) => { if (event.matches) finish(90); });
+    window.matchMedia("(max-width: 760px)").addEventListener("change", (event) => { if (event.matches) finish(60); });
   }
 
   function showOrganizerDialog(title, body) {
+    organizerDialog.classList.remove("organizer-editor-screen");
     organizerDialog.innerHTML = `<form method="dialog" class="organizer-dialog-head">
       <h2>${escapeHtml(title)}</h2><button class="icon-button" aria-label="Закрыть">×</button></form>${body}`;
     if (!organizerDialog.open) organizerDialog.showModal();
@@ -2455,7 +2502,7 @@
       return;
     }
     habitSpace.innerHTML = `<header class="organizer-section-head"><h2>Привычки</h2>
-      <button class="primary-button compact-button" type="button" data-new-habit>Добавить привычку</button></header>
+      <button class="icon-button crest-add" type="button" data-new-habit aria-label="Добавить привычку" title="Добавить привычку"></button></header>
       <div class="habit-cards"></div>`;
     habitSpace.querySelector("[data-new-habit]").onclick = () => openHabitSettings(null);
     const cards = habitSpace.querySelector(".habit-cards");
@@ -2479,31 +2526,33 @@
   function renderHabitHistory(habit) {
     const keys = analyticsKeys(habitHistoryScale, habitHistoryDate);
     const current = formatKey(today);
-    const history = organizer.habitTotals(habit, keys, (item, key) => habitValue(item, key), keys.length);
+    const historyDates = organizer.periodKeys(habit.versions[0].from, current);
+    const history = organizer.habitTotals(habit, historyDates, (item, key) => habitValue(item, key), historyDates.length);
     const week = analyticsKeys("week", current);
     const weekTotals = organizer.habitTotals(habit, week, (item, key) => habitValue(item, key), 7);
-    habitSpace.innerHTML = `<header class="organizer-section-head"><button class="secondary-button compact-button" data-habits-back>‹ Все привычки</button>
-      <button class="icon-button" data-habit-settings aria-label="Настроить привычку">ⓘ</button></header>
-      <h2>${escapeHtml(habit.name)}</h2>
-      <div class="habit-metrics"><span>Выполнено за период <strong>${history.actual}</strong></span>
-      <span>За неделю <strong>${weekTotals.actual}/${weekTotals.target || "—"}</strong></span></div>
-      <div class="organizer-period-controls">
-        <button class="icon-button" data-habit-prev aria-label="Предыдущий период">‹</button>
-        <label><span class="sr-only">Масштаб истории</span><select data-habit-scale>
-          <option value="week">Неделя</option><option value="month">Месяц</option><option value="year">Год</option>
-        </select></label>
-        <button class="icon-button" data-habit-next aria-label="Следующий период">›</button>
-      </div>
-      <p>${formatDate(dayForKey(keys[0]).date)} – ${formatDate(dayForKey(keys.at(-1)).date)} ${keys.at(-1).slice(0, 4)}</p>
+    const label = calendarPeriod(dayForKey(habitHistoryDate).date, habitHistoryScale).title;
+    habitSpace.innerHTML = `<button class="settings-back" data-habits-back>‹ Все привычки</button>
+      <header class="organizer-section-head"><h2>${escapeHtml(habit.name)}</h2>
+      <button class="icon-button habit-info" data-habit-settings aria-label="Настроить привычку">ⓘ</button></header>
+      <div class="habit-metrics"><span><strong>${history.actual}</strong> выполнений</span>
+      <span><strong>${weekTotals.actual}/${weekTotals.target || "—"}</strong> за неделю</span></div>
+      <div class="habit-period-head"><strong>${escapeHtml(label)}</strong>
+        <button class="icon-button month-arrow" data-habit-prev aria-label="Предыдущий период">‹</button>
+        <button class="icon-button month-arrow" data-habit-next aria-label="Следующий период">›</button></div>
+      <div class="calendar-period-tabs" role="group" aria-label="Масштаб истории привычки">
+        ${[["week","Неделя"],["month","Месяц"],["year","Год"]].map(([value, name]) =>
+          `<button data-habit-scale="${value}" aria-pressed="${habitHistoryScale === value}">${name}</button>`).join("")}</div>
+      <div class="habit-history-weekdays" aria-hidden="true">${["Пн","Вт","Ср","Чт","Пт","Сб","Вс"].map((item) => `<span>${item}</span>`).join("")}</div>
       <div class="habit-history-grid"></div>`;
     habitSpace.querySelector("[data-habits-back]").onclick = () => { openedHabitId = null; renderHabits(); };
     habitSpace.querySelector("[data-habit-settings]").onclick = () => openHabitSettings(habit);
-    const scale = habitSpace.querySelector("[data-habit-scale]");
-    scale.value = habitHistoryScale;
-    scale.onchange = () => { habitHistoryScale = scale.value; renderHabits(); };
+    habitSpace.querySelectorAll("[data-habit-scale]").forEach((button) => {
+      button.onclick = () => { habitHistoryScale = button.dataset.habitScale; renderHabits(); };
+    });
     habitSpace.querySelector("[data-habit-prev]").onclick = () => stepHabitHistory(-1);
     habitSpace.querySelector("[data-habit-next]").onclick = () => stepHabitHistory(1);
     const grid = habitSpace.querySelector(".habit-history-grid");
+    grid.insertAdjacentHTML("beforeend", "<span></span>".repeat(organizer.weekday(keys[0])));
     for (const key of keys) {
       const rule = organizer.habitRule(habit, key);
       const button = document.createElement("button");
@@ -2582,11 +2631,13 @@
       <label>Измерение<select name="unit"><option value="fact">Факт выполнения</option>
         <option value="minutes">Продолжительность в минутах</option><option value="count">Количество</option></select></label>
       <label data-habit-amount>Норма<input name="amount" type="number" min="1" max="10000" value="1" required></label>
-      <label>Расписание<select name="mode"><option value="private">Только в привычках</option>
+      <label>Добавление в расписание<select name="mode"><option value="private">Только привычки</option>
         <option value="manual">Добавлять вручную</option><option value="auto">Добавлять автоматически</option></select></label>
+      <label>Дата начала<input name="from" type="date" min="1000-01-01" max="9999-12-31" required${habit ? " readonly" : ""}></label>
       <p role="alert" data-habit-error hidden></p>
       <div class="organizer-form-actions"><button class="primary-button">Сохранить</button>
       ${habit && !habit.archivedAt ? '<button class="secondary-button" type="button" data-archive-habit>В архив</button>' : ""}</div></form>`);
+    organizerDialog.classList.add("organizer-editor-screen");
     const form = organizerDialog.querySelector("[data-habit-form]");
     const field = (name) => form.elements.namedItem(name);
     field("title").value = habit?.name || "";
@@ -2595,6 +2646,7 @@
     field("unit").value = rule.unit || "fact";
     field("amount").value = rule.amount || 1;
     field("mode").value = rule.mode || "private";
+    field("from").value = current;
     form.querySelectorAll("[name=weekday]").forEach((input) => { input.checked = (rule.days || []).includes(Number(input.value)); });
     const refresh = () => {
       form.querySelector("[data-habit-every]").hidden = !["weekly", "monthly", "interval"].includes(field("frequency").value);
@@ -2610,15 +2662,16 @@
       const frequency = data.get("frequency");
       const days = data.getAll("weekday").map(Number);
       const every = Number(data.get("every"));
+      const from = habit ? current : data.get("from");
       if (!name || (frequency === "weekdays" && !days.length) ||
-        (frequency === "weekly" && every > 7) || (frequency === "monthly" && every > 31)) {
+        !validOrganizerRange(from, from) || (frequency === "weekly" && every > 7) || (frequency === "monthly" && every > 31)) {
         const error = form.querySelector("[data-habit-error]");
         error.hidden = false;
         error.textContent = "Проверь название, дни недели и периодичность.";
         return;
       }
       const versions = (habit?.versions || []).filter((item) => item.from < current);
-      versions.push({ from: current, frequency, days, every, unit: data.get("unit"),
+      versions.push({ from, frequency, days, every, unit: data.get("unit"),
         amount: data.get("unit") === "fact" ? 1 : Number(data.get("amount")), mode: data.get("mode") });
       const id = habit?.id || crypto.randomUUID();
       state.habitsV2[id] = { ...habit, id, name, versions, updatedAt: new Date().toISOString() };
@@ -2699,33 +2752,69 @@
     const percentage = (n) => Number.isFinite(n) ? `${decimal(n)}%` : "—";
     const relative = comparison && main.kpi !== null && comparison.kpi > 0
       ? (main.kpi - comparison.kpi) / comparison.kpi * 100 : null;
-    const block = (title, first, second = "") => `<section class="analytics-block"><h3>${title}</h3>
+    const block = (title, first, second = "", kind = "") => `<section class="analytics-block ${kind}"><h3>${title}</h3>
       <div class="analytics-comparison ${comparison ? "is-comparing" : ""}"><div>${first}</div>
       ${comparison ? `<div>${second}</div>` : ""}</div></section>`;
     const time = (data) => {
       const total = data.time.reduce((sum, item) => sum + item.minutes, 0);
-      return `<div class="analytics-time-bar" aria-hidden="true">${data.time.filter((item) => item.minutes)
-        .map(({ type, minutes }) => `<span style="flex-grow:${minutes};background:${type ? taskTypeById(type).color : "var(--line)"}"></span>`).join("")}</div>
-        <ul>${data.time.map(({ type, minutes }) => `<li>${escapeHtml(type ? taskTypeById(type).name : "Прочее")}
-          <strong>${decimal(minutes / 60)} ч · ${percentage(total ? 100 * minutes / total : null)}</strong></li>`).join("")}</ul>`;
+      const categories = data.time.map(({ type, minutes }) => ({ minutes, name: type ? taskTypeById(type).name : "Прочее",
+        color: type ? taskTypeById(type).color : "#ad81aa" }));
+      return donut(categories, total, `${decimal(total / 60)} ч`, "Всего")
+        + `<ul class="analytics-legend">${categories.map(({ color, name, minutes }) =>
+          `<li><span><i style="--category-color:${color}"></i>${escapeHtml(name)}</span>
+          <strong>${decimal(minutes / 60)} ч</strong><small>${percentage(organizer.ratio(minutes, total))}</small></li>`).join("")}</ul>`;
     };
-    const schedule = (data) => `<strong class="metric">${percentage(data.values[0])}</strong><p>${data.done} из ${data.total} выполнено</p>`;
+    const schedule = (data, dates) => {
+      const weekdays = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map((label) => ({ label, done: 0, total: 0 }));
+      for (const key of dates) {
+        if (key > formatKey(today) || restFor(key)) continue;
+        const bucket = weekdays[organizer.weekday(key)];
+        const rows = agendaRows(key, { includeRestHidden: true });
+        bucket.done += rows.filter((row) => row.done).length;
+        bucket.total += rows.length;
+      }
+      return `<div class="analytics-metric-line"><strong class="metric">${percentage(data.values[0])}</strong><small>${data.done} из ${data.total} выполнено</small></div>
+        <div class="analytics-weekdays">${weekdays.map(({ label, done, total }) =>
+          `<div aria-label="${label}: ${done} из ${total}"><div class="analytics-bar" data-empty="${!total}"><span style="--bar-value:${organizer.ratio(done, total) || 0}%"></span></div><small>${label}</small></div>`).join("")}</div>`;
+    };
     const habits = (data) => data.habits.length ? `<ul>${data.habits.map((habit) =>
-      `<li>${escapeHtml(habit.name)} <strong>${habit.actual}/${habit.target}</strong></li>`).join("")}</ul>` : "<p>Нет данных</p>";
-    const rest = (data) => `<meter class="analytics-rest-meter" min="0" max="${Math.max(1, data.elapsed)}" value="${data.restDays}" aria-label="Дни отдыха"></meter>
-      <ul><li>Дни отдыха <strong>${data.restDays}</strong></li>
-      <li>Обычные дни <strong>${data.elapsed - data.restDays}</strong></li>
-      <li>Доля отдыха <strong>${percentage(organizer.ratio(data.restDays, data.elapsed))}</strong></li>
-      <li>Периодов отдыха <strong>${data.restPeriods}</strong></li></ul>`;
-    output.innerHTML = `<div class="analytics-dates"><span>${keys[0]} — ${keys.at(-1)}</span>
-      ${comparison ? `<span>${compareStart} — ${compareEnd} <button type="button" class="icon-button" data-clear-comparison aria-label="Убрать сравнение">×</button></span>` : ""}</div>
+      `<li class="analytics-habit"><span>${escapeHtml(habit.name)}</span><strong>${habit.actual}/${habit.target}</strong>
+        <progress value="${Math.min(habit.actual, habit.target)}" max="${habit.target}" aria-label="${escapeAttribute(habit.name)}"></progress></li>`).join("")}</ul>` : "<p>Нет данных</p>";
+    const rest = (data, dates) => {
+      const normal = data.elapsed - data.restDays;
+      const restDays = dates.filter((key) => key <= formatKey(today) && restFor(key));
+      const anchor = dayForKey(restDays.at(-1) || dates.find((key) => key === formatKey(today)) || dates.at(-1)).date;
+      const month = calendarPeriod(anchor, "month");
+      const showMonth = dates.length <= 31 || restDays.length > 0;
+      return `<div class="analytics-rest-overview">${donut([{ minutes: normal, color: "#6186b9" },
+        { minutes: data.restDays, color: "#8e97a5" }], data.elapsed, data.restDays, "Дней отдыха")}
+        <ul><li>Обычные дни <strong>${normal}</strong></li><li>Дни отдыха <strong>${data.restDays}</strong></li></ul></div>
+        <ul class="analytics-rest-totals"><li>Доля отдыха за период <strong>${percentage(organizer.ratio(data.restDays, data.elapsed))}</strong></li>
+        <li>Периодов отдыха <strong>${data.restPeriods}</strong></li></ul>
+        ${showMonth ? `<div class="analytics-rest-calendar"><p>${month.title}</p><div>
+          ${["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map((item) => `<small>${item}</small>`).join("")}
+          ${"<span></span>".repeat(month.offset)}${month.dates.map((date) => {
+            const resting = restFor(formatKey(date));
+            return `<span class="${resting ? "is-rest-day" : ""}" title="${formatDate(date)}${resting ? " · Отдых" : ""}">${date.getDate()}</span>`;
+          }).join("")}</div></div>` : ""}`;
+    };
+    const compareKeys = comparison ? organizer.periodKeys(compareStart, compareEnd) : [];
+    const dateRange = (dates) => {
+      const first = dayForKey(dates[0]).date;
+      const last = dayForKey(dates.at(-1)).date;
+      if (dates.length === 1) return `${formatDate(first)} ${first.getFullYear()}`;
+      return `${first.getMonth() === last.getMonth() && first.getFullYear() === last.getFullYear() ? first.getDate()
+        : `${formatDate(first)}${first.getFullYear() !== last.getFullYear() ? ` ${first.getFullYear()}` : ""}`}–${formatDate(last)} ${last.getFullYear()}`;
+    };
+    output.innerHTML = `<div class="analytics-dates"><span>${dateRange(keys)}</span>
+      ${comparison ? `<span>${dateRange(compareKeys)} <button type="button" class="icon-button" data-clear-comparison aria-label="Убрать сравнение">×</button></span>` : ""}</div>
       ${block("Личная эффективность", `<strong class="metric">${percentage(main.kpi)}</strong>
         ${comparison ? ` <span class="kpi-delta" data-direction="${Math.sign(relative || 0)}">${relative === null ? "—" : (relative > 0 ? "+" : "") + percentage(relative)}</span>` : ""}
         ${performanceChart(main.series)}`, comparison ? `<strong class="metric">${percentage(comparison.kpi)}</strong>${performanceChart(comparison.series, 1)}` : "")}
       ${block("Распределение времени", time(main), comparison ? time(comparison) : "")}
-      ${block("Выполнение расписания", schedule(main), comparison ? schedule(comparison) : "")}
+      ${block("Выполнение расписания", schedule(main, keys), comparison ? schedule(comparison, compareKeys) : "")}
       ${block("Общий план привычек", habits(main), comparison ? habits(comparison) : "")}
-      ${block("Отдых", rest(main), comparison ? rest(comparison) : "")}`;
+      ${block("Отдых", rest(main, keys), comparison ? rest(comparison, compareKeys) : "", "analytics-rest")}`;
     output.querySelectorAll("[data-chart-range]").forEach((chart) => {
       const index = Number(chart.dataset.chartRange);
       const series = index === 0 ? main.series : comparison.series;
@@ -2740,24 +2829,38 @@
     if (clear) clear.onclick = () => { compareStart = ""; compareEnd = ""; renderAnalytics(); };
   }
 
+  function donut(items, total, value, caption) {
+    let offset = 0;
+    const arcs = total ? items.filter((item) => item.minutes > 0).map(({ minutes, color }) => {
+      const part = 100 * minutes / total;
+      const arc = `<circle cx="60" cy="60" r="52" pathLength="100" stroke="${color}" stroke-dasharray="${part} 100"
+        stroke-dashoffset="${-offset}" transform="rotate(-90 60 60)"/>`;
+      offset += part;
+      return arc;
+    }).join("") : "";
+    return `<div class="analytics-donut"><svg viewBox="0 0 120 120" aria-hidden="true" fill="none" stroke-width="14">
+      <circle cx="60" cy="60" r="52" stroke="var(--line)"/>${arcs}</svg><div><strong>${value}</strong><small>${caption}</small></div></div>`;
+  }
+
   function performanceChart(series, range = 0) {
     if (!series.some(Number.isFinite)) return "<p>Нет данных</p>";
-    let path = "";
-    let previous = false;
+    let previous = null;
+    const segments = [];
     const points = [];
     series.forEach((value, index) => {
-      if (!Number.isFinite(value)) { previous = false; return; }
+      if (!Number.isFinite(value)) { previous = null; return; }
       const x = series.length === 1 ? 300 : index / (series.length - 1) * 600;
       const y = 110 - value;
-      path += `${previous ? "L" : "M"}${x.toFixed(2)} ${y.toFixed(2)}`;
-      points.push({ x, y });
-      previous = true;
+      const point = { x, y };
+      if (previous) segments.push([previous, point]);
+      points.push(point);
+      previous = point;
     });
-    const direction = Math.sign(points.at(-1).y === points[0].y ? 0 : points[0].y - points.at(-1).y);
-    const text = `<svg class="analytics-chart" data-chart-range="${range}" data-direction="${direction}"
-      viewBox="0 0 600 120" role="img" aria-label="Динамика личной эффективности">
-      <path d="M0 10H600M0 60H600M0 110H600" class="chart-grid-line"/>
-      <path pathLength="1" d="${path}" class="chart-performance-line"/>
+    const text = `<svg class="analytics-chart" data-chart-range="${range}"
+      viewBox="0 0 600 120" preserveAspectRatio="none" role="img" aria-label="Динамика личной эффективности">
+      <path d="M0 10H600M0 35H600M0 60H600M0 85H600M0 110H600" class="chart-grid-line"/>
+      ${segments.map(([a, b]) => `<path pathLength="1" d="M${a.x} ${a.y}L${b.x} ${b.y}" class="chart-performance-line"
+        data-direction="${Math.sign(a.y - b.y)}"/>`).join("")}
       ${points.length <= 31 ? points.map(({ x, y }) => `<circle cx="${x}" cy="${y}" r="2.5"/>`).join("") : ""}</svg>`;
     return text + '<p class="chart-readout" aria-live="polite"></p>';
   }
@@ -2799,15 +2902,17 @@
   }
 
   function planRest(key) {
-    openRangeDialog("Запланировать отдых", key, key, (start, end) => {
+    openRangeDialog("Планирование отдыха", key, key, (start, end) => {
       if (Object.values(state.restV2).some((item) => !item.cancelled && item.start <= end && start <= item.end)) {
         showOrganizerDialog("Период пересекается с другим отдыхом", "");
         return;
       }
       const id = crypto.randomUUID();
       state.restV2[id] = { id, start, end, updatedAt: new Date().toISOString() };
-      saveState(); renderCalendar(); renderStats();
+      saveState(); openDay(start); renderStats();
     });
+    organizerDialog.querySelector("[data-range-form] .primary-button").textContent = "Запланировать отдых";
+    organizerDialog.classList.add("organizer-editor-screen");
   }
 
   function manageRest(rest) {
@@ -2855,7 +2960,8 @@
         for (const { task } of agendaRows(key, { includeRestHidden: true })) {
           const type = taskTypeById(task.type).name;
           if (matches(`${task.title} ${task.meta || ""} ${type}`)) {
-            add(task.title, `${key} · ${type}`, () => { openDay(key); showOrganizerPage("calendar"); });
+            const day = dayForKey(key).date;
+            add(task.title, `Дело · ${formatDate(day)} ${day.getFullYear()}`, () => { openDay(key); showOrganizerPage("calendar"); });
           }
           if (results.childElementCount >= 100) break;
         }
@@ -2896,6 +3002,7 @@
     if (organizerSearch.open) organizerSearch.close();
     closeTaskEditor();
     if (activeModal === "profile") closeProfileModal();
+    if (organizerPage === "settings") showOrganizerPage("calendar");
     setAuthenticatedUi(false);
     setAuthStatus("Crest заблокирован. Войди снова, чтобы продолжить.");
   }
@@ -3048,6 +3155,7 @@
   }
 
   function organizerBackupPayload() {
+    captureActiveNotesDraft();
     const payload = exportProgressState();
     delete payload.pendingLegacyImport;
     delete payload.recoveryPending;
@@ -3081,120 +3189,36 @@
   }
 
   function openOrganizerBackups() {
-    showOrganizerDialog("Резервные копии", `<div class="organizer-form">
-      <button class="primary-button" type="button" data-backup-create>Скачать копию JSON</button>
-      <label>Импорт копии JSON<input type="file" accept=".json,application/json" data-backup-file></label>
-      ${currentSession ? '<button class="secondary-button" type="button" data-cloud-backup>Создать облачную копию</button>' : ""}
-      <p data-backup-status role="status" hidden></p><div data-backup-list></div><div data-cloud-backup-list></div></div>`);
-    const list = organizerDialog.querySelector("[data-backup-list]");
-    const status = organizerDialog.querySelector("[data-backup-status]");
-    const message = (text) => { status.textContent = text; status.hidden = false; };
-    const download = (backup) => downloadOrganizerFile(`crest-${backup.at.slice(0, 10)}.json`,
-      JSON.stringify(backup), "application/json");
-    const renderList = () => {
-      list.replaceChildren();
-      readOrganizerBackups().forEach((backup) => {
-        const row = document.createElement("div");
-        row.className = "organizer-form-actions";
-        const title = document.createElement("span");
-        title.textContent = new Date(backup.at).toLocaleString("ru");
-        const button = document.createElement("button");
-        button.className = "secondary-button compact-button";
-        button.textContent = "Скачать";
-        button.onclick = () => download(backup);
-        row.append(title, button);
-        list.appendChild(row);
+    closeProfileModal();
+    showOrganizerPage("settings");
+    settings.open("data");
+  }
+
+  async function restoreOrganizerBackup(payload) {
+    if (!validOrganizerBackup(payload)) throw new Error("Invalid backup");
+    if (!window.confirm("Восстановить записи из выбранной копии? Текущие записи будут сохранены отдельной копией.")) return false;
+    captureActiveNotesDraft();
+    if (!makeOrganizerBackup()) throw new Error("Could not save a safety copy");
+    if (!localPreview) {
+      if (!await pushCloudState()) throw new Error("Could not synchronize current state");
+      const cloud = await cloudRequest("pull", getSyncSettings({ silent: true }));
+      if (!await organizerRpc("crest_create_backup")) throw new Error("Could not save a cloud safety copy");
+      const saved = await cloudRequest("push", getSyncSettings({ silent: true }), {
+        baseRevision: cloud.revision, payload
       });
-    };
-    renderList();
-    const restore = async (payload) => {
-      if (!validOrganizerBackup(payload)) throw new Error("Invalid backup");
-      if (!window.confirm("Восстановить записи из выбранной копии? Текущие записи будут сохранены отдельной копией.")) return;
-      if (!makeOrganizerBackup()) { message("Не удалось сохранить копию текущего состояния."); return; }
-      if (!localPreview) {
-        const cloud = await cloudRequest("pull", getSyncSettings({ silent: true }));
-        await organizerRpc("crest_create_backup");
-        const saved = await cloudRequest("push", getSyncSettings({ silent: true }), {
-          baseRevision: cloud.revision, payload
-        });
-        applyCloudState(saved.payload, saved.updatedAt, saved.revision);
-      } else {
-        Object.keys(state).forEach((key) => delete state[key]);
-        Object.assign(state, payload);
-        migrateState();
-        saveState({ skipCloud: true });
-      }
-      organizerDialog.close();
-      closeProfileModal();
-      applyTheme(state.theme);
-      applyAccent(state.accent);
-      showOrganizerPage("calendar");
-      renderStats();
-    };
-    const cloudList = organizerDialog.querySelector("[data-cloud-backup-list]");
-    const cloudButton = organizerDialog.querySelector("[data-cloud-backup]");
-    const renderCloudList = async () => {
-      if (!cloudButton) return;
-      try {
-        const items = await organizerRpc("crest_list_backups");
-        cloudList.replaceChildren();
-        for (const backup of items) {
-          const row = document.createElement("div");
-          row.className = "organizer-form-actions";
-          const title = document.createElement("span");
-          const names = { daily: "День", weekly: "Неделя", monthly: "Месяц", manual: "Ручная" };
-          title.textContent = `${names[backup.kind]} · ${new Date(backup.created_at).toLocaleDateString("ru")}`;
-          const button = document.createElement("button");
-          button.className = "secondary-button compact-button";
-          button.textContent = "Восстановить";
-          button.onclick = async () => {
-            try { await restore(await organizerRpc("crest_read_backup", { p_id: backup.id })); }
-            catch { message("Восстановление не выполнено. Проверь подключение и повтори."); }
-          };
-          row.append(title, button);
-          if (backup.kind === "manual") {
-            const remove = document.createElement("button");
-            remove.className = "icon-button";
-            remove.textContent = "×";
-            remove.setAttribute("aria-label", "Удалить ручную копию");
-            remove.onclick = async () => {
-              if (!window.confirm("Удалить эту ручную резервную копию?")) return;
-              try { await organizerRpc("crest_delete_manual_backup", { p_id: backup.id }); await renderCloudList(); }
-              catch { message("Не удалось удалить копию."); }
-            };
-            row.append(remove);
-          }
-          cloudList.appendChild(row);
-        }
-      } catch { message("Облачные копии недоступны."); }
-    };
-    if (cloudButton) {
-      cloudButton.onclick = async () => {
-        try {
-          if (!await pushCloudState()) throw new Error();
-          await organizerRpc("crest_create_backup");
-          await renderCloudList();
-        } catch { message("Не удалось сохранить облачную копию."); }
-      };
-      void renderCloudList();
+      applyCloudState(saved.payload, saved.updatedAt, saved.revision);
+    } else {
+      Object.keys(state).forEach((key) => delete state[key]);
+      Object.assign(state, payload);
+      migrateState();
+      saveState({ skipCloud: true });
     }
-    organizerDialog.querySelector("[data-backup-create]").onclick = () => {
-      const backup = makeOrganizerBackup();
-      if (backup) { download(backup); renderList(); }
-      else message("Места для новой локальной копии нет.");
-    };
-    organizerDialog.querySelector("[data-backup-file]").onchange = async (event) => {
-      const file = event.target.files[0];
-      if (!file) return;
-      try {
-        if (file.size > 2_000_000) throw new Error("Too large");
-        const { format, payload } = JSON.parse(await file.text());
-        if (format !== "crest-progress-v2" || !validOrganizerBackup(payload)) throw new Error("Invalid backup");
-        await restore(payload);
-      } catch {
-        message("Не удалось прочитать совместимую копию Crest.");
-      } finally { event.target.value = ""; }
-    };
+    closeProfileModal();
+    applyTheme(state.theme);
+    applyAccent(state.accent);
+    showOrganizerPage("calendar");
+    renderStats();
+    return true;
   }
 
   function validOrganizerBackup(payload) {
@@ -3262,14 +3286,38 @@
     dayFocus.blur();
   }
 
-  function openTaskEditor(taskId, calendarId) {
+  function openTaskActions(anchor, taskId, calendarId) {
+    if (!taskActions.showPopover) { openTaskEditor(taskId, calendarId); return; }
+    taskActions.hidePopover();
+    const rect = anchor.getBoundingClientRect();
+    const menuWidth = Math.min(234, window.innerWidth - 24);
+    taskActions.style.left = `${Math.max(12, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 12))}px`;
+    taskActions.style.top = `${Math.max(12, Math.min(rect.bottom, window.innerHeight - 166))}px`;
+    taskActions.querySelectorAll("button").forEach((button) => {
+      button.onclick = () => {
+        taskActions.hidePopover();
+        if (button.dataset.taskAction === "delete") {
+          if (!window.confirm("Удалить эту задачу?")) { anchor.focus(); return; }
+          editingTaskId = taskId;
+          editingTaskCalendarId = calendarId;
+          deleteTaskFromEditor();
+          return;
+        }
+        openTaskEditor(taskId, calendarId, button.dataset.taskAction === "move");
+      };
+    });
+    taskActions.showPopover({ source: anchor });
+    taskActions.querySelector("button").focus();
+  }
+
+  function openTaskEditor(taskId, calendarId, moving = false) {
     const task = agendaRows(selectedKey, { includeRestHidden: true })
       .find((item) => item.calendarId === calendarId && item.task.id === taskId)?.task;
     if (!task) return;
     editingTaskId = task.id;
     editingTaskCalendarId = calendarId;
     taskEditorEyebrow.textContent = "Задача";
-    taskEditorTitle.textContent = "Изменить задачу";
+    taskEditorTitle.textContent = moving ? "Перенос задачи" : "Редактирование задачи";
     taskTitleInput.value = task.title;
     taskMetaInput.value = task.meta || "";
     const { start, end } = taskScheduleTime(task);
@@ -3278,8 +3326,10 @@
     taskChallengeInput.checked = Boolean(task.challenge);
     renderTaskTypeOptions(task.type || defaultTaskTypeForCalendar());
     newTaskTypeEditor.hidden = true;
-    saveTaskButton.textContent = "Сохранить изменения";
-    deleteTaskButton.hidden = false;
+    saveTaskButton.textContent = moving ? "Перенести" : "Сохранить";
+    deleteTaskButton.hidden = moving;
+    taskModal.classList.toggle("is-moving", moving);
+    taskTitleInput.readOnly = moving;
     showTaskEditor();
   }
 
@@ -3287,7 +3337,7 @@
     editingTaskId = null;
     editingTaskCalendarId = "tasks";
     taskEditorEyebrow.textContent = "Новая задача";
-    taskEditorTitle.textContent = "Добавить задачу";
+    taskEditorTitle.textContent = "Новая задача";
     taskTitleInput.value = "";
     taskMetaInput.value = "";
     taskStartInput.value = "";
@@ -3296,7 +3346,7 @@
     renderTaskTypeOptions(defaultTaskTypeForCalendar());
     newTaskTypeEditor.hidden = true;
     newTaskTypeName.value = "";
-    saveTaskButton.textContent = "Добавить задачу";
+    saveTaskButton.textContent = "Сохранить";
     deleteTaskButton.hidden = true;
     showTaskEditor();
   }
@@ -3306,12 +3356,20 @@
     clearTaskScheduleFeedback();
     document.body.classList.add("modal-open");
     taskModal.classList.add("is-open");
+    taskModal.inert = false;
     taskModal.setAttribute("aria-hidden", "false");
-    requestAnimationFrame(() => taskTitleInput.focus());
+    requestAnimationFrame(() => {
+      if (taskModal.classList.contains("is-open")) {
+        (taskModal.classList.contains("is-moving") ? taskDateInput : taskEditorTitle).focus();
+      }
+    });
   }
 
   function closeTaskEditor() {
     taskModal.classList.remove("is-open");
+    taskModal.inert = true;
+    taskModal.classList.remove("is-moving");
+    taskTitleInput.readOnly = false;
     taskModal.setAttribute("aria-hidden", "true");
     editingTaskId = null;
     if (!activeModal && !calendarEditorModal.classList.contains("is-open")) {
@@ -3576,7 +3634,8 @@
     sportScore.textContent = `${sportDone}/${sportTotal}`;
     const streakText = `${currentStreak} ${dayWord(currentStreak)}`;
     streakScore.textContent = streakText;
-    topStreakScore.textContent = streakText;
+    topStreakScore.textContent = currentStreak;
+    topStreakScore.closest(".streak-chip").setAttribute("aria-label", `Серия: ${streakText}`);
     streakFlame.className.baseVal = `flame-icon ${streakLevelClass(currentStreak)}`;
     if (lastDisciplineStreak !== null && currentStreak > lastDisciplineStreak) {
       streakFlame.classList.remove("streak-celebrate");
@@ -4480,7 +4539,7 @@
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("sw.js?v=2.0-dev.9").then((registration) => registration.update()).catch(() => {});
+      navigator.serviceWorker.register("sw.js?v=2.0-dev.10").then((registration) => registration.update()).catch(() => {});
     });
   }
 })();

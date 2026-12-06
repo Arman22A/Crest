@@ -8,7 +8,7 @@ const read = (path) => readFileSync(join(root, path), "utf8");
 
 test("client and Edge sources contain no private key material", () => {
   const files = [
-    "index.html", "script.js", "sw.js",
+    "index.html", "script.js", "settings.js", "sw.js",
     "supabase/functions/crest-api/index.ts",
     "supabase/functions/crest-user-api/index.ts",
     "supabase/functions/crest-agent-api/index.ts",
@@ -19,6 +19,19 @@ test("client and Edge sources contain no private key material", () => {
   assert.doesNotMatch(source, /sb_secret_[A-Za-z0-9_-]{12,}/);
   assert.doesNotMatch(source, /BEGIN (RSA |EC )?PRIVATE KEY/);
   assert.doesNotMatch(source, /OPENAI_API_KEY/);
+});
+
+test("the four primary pages and their local settings assets are available offline", () => {
+  const html = read("index.html");
+  assert.deepEqual([...html.matchAll(/data-organizer-page="([^"]+)"/g)].map((match) => match[1]),
+    ["calendar", "habits", "analytics", "settings"]);
+  const worker = read("sw.js");
+  for (const match of worker.matchAll(/"\.\/((?:assets\/figma\/|settings\.js)[^"?]*)(?:\?[^"]*)?"/g)) {
+    assert.ok(read(match[1]).length > 100, match[1]);
+  }
+  assert.match(worker, /settings\.js\?v=/);
+  assert.match(html, /id="settingsSpace" class="organizer-page"/);
+  assert.doesNotMatch(html, /https:\/\/www\.figma\.com\/api\/mcp\/asset\//);
 });
 
 test("function authentication modes stay split", () => {

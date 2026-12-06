@@ -43,10 +43,10 @@ async function tokenHash(request: Request) {
     (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-async function dispatch(hash: string, body: Record<string, unknown>) {
+async function dispatch(hash: string, body: Record<string, unknown>, transport: "api" | "mcp") {
   const { action, args, proposal } = parseAgentRequest(body);
-  const params = { p_hash: hash, p_scope: action, p_args: args, p_proposal: proposal };
-  const { data: access, error } = await rpc.rpc("crest_agent_begin", params);
+  const params = { p_hash: hash, p_scope: action, p_args: args, p_proposal: proposal, p_transport: transport };
+  const { data: access, error } = await rpc.rpc("crest_agent_begin_transport", params);
   if (error) throw new Error("Agent access service failed");
   if (!access) throw new HttpError(401, "AUTH_REQUIRED", "Agent key invalid or revoked");
   if (access.error) {
@@ -57,7 +57,7 @@ async function dispatch(hash: string, body: Record<string, unknown>) {
   if (!access.payload) throw new HttpError(404, "NO_PROGRESS", "No Crest progress found");
   const { result, payload } = executeAgentAction(access.payload, action, args);
   if (payload) {
-    const { data: saved, error: saveError } = await rpc.rpc("crest_agent_finish", {
+    const { data: saved, error: saveError } = await rpc.rpc("crest_agent_finish_transport", {
       ...params, p_revision: access.revision, p_payload: payload
     });
     if (saveError) throw new Error("Agent save failed");
@@ -67,6 +67,9 @@ async function dispatch(hash: string, body: Record<string, unknown>) {
 }
 
 async function runMcp(hash: string, body: Record<string, any>) {
+  const { data: allowed, error } = await rpc.rpc("crest_agent_transport_allowed", { p_hash: hash, p_transport: "mcp" });
+  if (error) throw new Error("Agent access service failed");
+  if (!allowed) throw new HttpError(401, "AUTH_REQUIRED", "Agent key invalid or revoked");
   const reply = (result: Record<string, unknown>) => jsonResponse({ jsonrpc: "2.0", id: body.id ?? null, result });
   if (body.jsonrpc !== "2.0" || typeof body.method !== "string") {
     return jsonResponse({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid request" } }, 400);
@@ -82,7 +85,7 @@ async function runMcp(hash: string, body: Record<string, any>) {
     try {
       if (!action) throw new HttpError(400, "UNKNOWN_ACTION", "Unknown Crest tool");
       const { args, proposal_id } = body.params?.arguments || {};
-      const result = await dispatch(hash, { action, args, ...(proposal_id === undefined ? {} : { proposal_id }) });
+      const result = await dispatch(hash, { action, args, ...(proposal_id === undefined ? {} : { proposal_id }) }, "mcp");
       return reply({ content: [{ type: "text", text: JSON.stringify(result) }] });
     } catch (error) {
       const code = error instanceof HttpError ? error.code : "SERVER_ERROR";
@@ -102,7 +105,7 @@ export default {
       }
       const hash = await tokenHash(request);
       const body = await readJsonRequest(request, 16384);
-      return body.jsonrpc ? await runMcp(hash, body) : jsonResponse(await dispatch(hash, body));
+      return body.jsonrpc === undefined ? jsonResponse(await dispatch(hash, body, "api")) : await runMcp(hash, body);
     } catch (error) {
       return publicError(error, { "WWW-Authenticate": "Bearer" });
     }
