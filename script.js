@@ -4,8 +4,10 @@
   const legacyStorageKey = "month-progress-v1";
   const activeUserStorageKey = "crest-active-user-v1";
   const legacyClaimedStorageKey = "crest-legacy-claimed-v1";
-  const bootstrapUserId = localStorage.getItem(activeUserStorageKey);
-  const storageKey = bootstrapUserId ? `crest-user-${bootstrapUserId}` : legacyStorageKey;
+  const localPreview = ["localhost", "127.0.0.1"].includes(window.location.hostname)
+    && new URLSearchParams(window.location.search).has("preview");
+  const bootstrapUserId = localPreview ? null : localStorage.getItem(activeUserStorageKey);
+  const storageKey = localPreview ? "crest-2-preview" : bootstrapUserId ? `crest-user-${bootstrapUserId}` : legacyStorageKey;
   const supabaseUrl = "https://bclhwefsswxtqtwzppik.supabase.co";
   const secureCloudRollout = true;
   const legacyCloudFunctionUrl = "https://bclhwefsswxtqtwzppik.supabase.co/functions/v1/crest-api";
@@ -14,10 +16,8 @@
   const cloudPublishableKey = "sb_publishable_CDziEC3GM9o0di7zIqw9vw_PgeCT9oJ";
   const vapidPublicKey = "BA1j44cNJV6QoirknYZOiFPQaLiygwxyVmRbaFCcIm3V5lFmTeM-S1SgctoZXNNR5makhB7ip44OcXjDXNMeRQc";
   const calendarBlue = "#286fb4";
-  const localPreview = ["localhost", "127.0.0.1"].includes(window.location.hostname)
-    && new URLSearchParams(window.location.search).has("preview");
-  const authClient = window.supabase.createClient(supabaseUrl, cloudPublishableKey, {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+  const authClient = localPreview ? null : window.supabase.createClient(supabaseUrl, cloudPublishableKey, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, experimental: { passkey: true } }
   });
 
   const weekdayNames = ["Воскресенье", "Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота"];
@@ -36,7 +36,22 @@
   let today = currentDayDate();
   const plannedDays = buildPlannedDays();
   migrateState();
-  let visibleMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+  const calendarScales = ["day", "week", "month", "quarter", "year", "years"];
+  const organizer = window.CrestOrganizer;
+  let organizerPage = "calendar";
+  let openedHabitId = null;
+  let habitHistoryDate = formatKey(today);
+  let habitHistoryScale = "month";
+  let analyticsPeriod = "month";
+  let analyticsStart = "";
+  let analyticsEnd = "";
+  let compareStart = "";
+  let compareEnd = "";
+  let lastDisciplineStreak = null;
+  let backgroundedAt = null;
+  let screenLocked = false;
+  let calendarAnchor = today;
+  let calendarScale = "month";
   let selectedKey = formatKey(today);
   let activeModal = null;
   let isEditingDay = false;
@@ -44,7 +59,8 @@
   let cloudPullTimer = null;
   let isApplyingCloud = false;
   let isCloudBusy = false;
-  let editingTaskIndex = null;
+  let editingTaskId = null;
+  let editingTaskCalendarId = "tasks";
   let calendarTouchStart = null;
   let dateWatchTimer = null;
   let notesCloudSaveTimer = null;
@@ -58,6 +74,12 @@
   let editingContentTemplateId = null;
 
   const calendarGrid = document.querySelector("#calendarGrid");
+  const habitSpace = document.querySelector("#habitSpace");
+  const analyticsSpace = document.querySelector("#analyticsSpace");
+  const organizerDialog = document.querySelector("#organizerDialog");
+  const organizerSearch = document.querySelector("#organizerSearch");
+  const calendarScaleInput = document.querySelector("#calendarScale");
+  const calendarWeekdays = document.querySelector("#calendarWeekdays");
   const calendarTabs = document.querySelector("#calendarTabs");
   const addCalendarButton = document.querySelector("#addCalendarButton");
   const settingsAddCalendarButton = document.querySelector("#settingsAddCalendarButton");
@@ -100,6 +122,15 @@
   const taskEditorTitle = document.querySelector("#taskEditorTitle");
   const taskTitleInput = document.querySelector("#taskTitleInput");
   const taskMetaInput = document.querySelector("#taskMetaInput");
+  const taskDateInput = document.querySelector("#taskDateInput");
+  const taskDateError = document.querySelector("#taskDateError");
+  const taskStartInput = document.querySelector("#taskStartInput");
+  const taskEndInput = document.querySelector("#taskEndInput");
+  const taskChallengeInput = document.querySelector("#taskChallengeInput");
+  const taskConflict = document.querySelector("#taskConflict");
+  const taskConflictMessage = document.querySelector("#taskConflictMessage");
+  const useSuggestedTime = document.querySelector("#useSuggestedTime");
+  const keepConflictingTime = document.querySelector("#keepConflictingTime");
   const taskTypeInput = document.querySelector("#taskTypeInput");
   const addTaskTypeButton = document.querySelector("#addTaskTypeButton");
   const newTaskTypeEditor = document.querySelector("#newTaskTypeEditor");
@@ -142,18 +173,14 @@
   const notificationPrivacyInput = document.querySelector("#notificationPrivacyInput");
   const themeColor = document.querySelector("#themeColor");
   const themeChoices = document.querySelectorAll("[data-theme-choice]");
+  const accentChoices = document.querySelectorAll("[data-accent-choice]");
+  const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
   const appRoot = document.querySelector("#appRoot");
   const authScreen = document.querySelector("#authScreen");
   const loginTab = document.querySelector("#loginTab");
-  const registerTab = document.querySelector("#registerTab");
   const loginForm = document.querySelector("#loginForm");
-  const registerForm = document.querySelector("#registerForm");
   const loginEmail = document.querySelector("#loginEmail");
   const loginPassword = document.querySelector("#loginPassword");
-  const registerName = document.querySelector("#registerName");
-  const registerEmail = document.querySelector("#registerEmail");
-  const registerPassword = document.querySelector("#registerPassword");
-  const registerPasswordConfirm = document.querySelector("#registerPasswordConfirm");
   const authStatus = document.querySelector("#authStatus");
   const calendarEditorModal = document.querySelector("#calendarEditorModal");
   const calendarEditorBackdrop = document.querySelector("#calendarEditorBackdrop");
@@ -243,10 +270,19 @@
 
   // Reuse the existing day editor and storage bindings in the calendar flow.
   document.querySelector("#scheduleSlot").appendChild(dayModal);
+  document.querySelector("#headerStreak").appendChild(topStreakScore.closest(".streak-chip"));
+  document.querySelectorAll("[data-organizer-page]").forEach((button) => {
+    button.addEventListener("click", () => showOrganizerPage(button.dataset.organizerPage));
+  });
+  document.querySelector("#openOrganizerSearch").addEventListener("click", openOrganizerSearch);
+  document.querySelector("#openRailSearch").addEventListener("click", openOrganizerSearch);
+  document.querySelector("#openRailSettings").addEventListener("click", openProfile);
+  bindOrganizerRail();
   dayModal.className = "day-schedule";
   dayModal.setAttribute("aria-hidden", "false");
   dayModal.querySelector(".day-actions").prepend(addTaskButton);
   applyTheme(state.theme || "light");
+  applyAccent(state.accent);
   renderCalendarNavigation();
   renderCalendar();
   renderStats();
@@ -301,11 +337,14 @@
   resetContentSpaceButton.addEventListener("click", resetContentStudio);
   addCalendarButton.addEventListener("click", () => openCalendarEditor());
   settingsAddCalendarButton.addEventListener("click", () => openCalendarEditor());
-  previousMonthButton.addEventListener("click", () => changeMonth(-1));
-  nextMonthButton.addEventListener("click", () => changeMonth(1));
+  previousMonthButton.addEventListener("click", () => changeCalendarPeriod(-1));
+  nextMonthButton.addEventListener("click", () => changeCalendarPeriod(1));
+  calendarScaleInput.addEventListener("change", () => setCalendarScale(calendarScaleInput.value));
   todayButton.addEventListener("click", goToToday);
   calendarGrid.addEventListener("touchstart", handleCalendarTouchStart, { passive: true });
-  calendarGrid.addEventListener("touchend", handleCalendarTouchEnd, { passive: true });
+  calendarGrid.addEventListener("touchmove", handleCalendarTouchMove, { passive: false });
+  calendarGrid.addEventListener("touchend", handleCalendarTouchEnd, { passive: false });
+  calendarGrid.addEventListener("touchcancel", () => { calendarTouchStart = null; });
   window.addEventListener("resize", () => requestAnimationFrame(() => centerActiveCalendarTab("auto")));
   avatarButton.addEventListener("click", () => photoInput.click());
   changePhotoButton.addEventListener("click", () => photoInput.click());
@@ -321,7 +360,11 @@
   addTaskButton.addEventListener("click", openAddTaskEditor);
   taskModalBackdrop.addEventListener("click", closeTaskEditor);
   closeTaskEditorButton.addEventListener("click", closeTaskEditor);
-  saveTaskButton.addEventListener("click", saveTaskFromEditor);
+  saveTaskButton.addEventListener("click", () => saveTaskFromEditor());
+  keepConflictingTime.addEventListener("click", () => saveTaskFromEditor({ allowConflict: true }));
+  [taskDateInput, taskStartInput, taskEndInput].forEach((input) => {
+    input.addEventListener("input", clearTaskScheduleFeedback);
+  });
   deleteTaskButton.addEventListener("click", deleteTaskFromEditor);
   addTaskTypeButton.addEventListener("click", showNewTaskTypeEditor);
   saveTaskTypeButton.addEventListener("click", saveNewTaskType);
@@ -334,9 +377,50 @@
   logoutButton.addEventListener("click", logoutAccount);
   deleteDeviceDataButton.addEventListener("click", logoutAndDeleteDeviceData);
   loginTab.addEventListener("click", () => showAuthMode("login"));
-  registerTab.addEventListener("click", () => showAuthMode("register"));
   loginForm.addEventListener("submit", loginAccount);
-  registerForm.addEventListener("submit", registerAccount);
+  document.querySelector("#showOrganizerBackups").onclick = openOrganizerBackups;
+  document.querySelector("#showOrganizerDevices").onclick = openOrganizerDevices;
+  document.querySelector("#showOrganizerAgents").onclick = openOrganizerAgents;
+  const lockSetting = document.querySelector("#screenLockSetting");
+  lockSetting.onchange = () => localStorage.setItem(`${storageKey}:lock-v2`, lockSetting.value);
+  document.querySelector("#exportOrganizerCsv").onclick = exportOrganizerCsv;
+  document.querySelector("#printOrganizerAnalytics").onclick = () => {
+    closeProfileModal();
+    showOrganizerPage("analytics");
+    window.print();
+  };
+  document.querySelector("#hapticToggle").onchange = (event) => {
+    state.haptics = event.target.checked;
+    state.hapticsUpdatedAt = new Date().toISOString();
+    saveState();
+  };
+  const passkeyLogin = document.querySelector("#passkeyLogin");
+  passkeyLogin.hidden = !authClient || !window.PublicKeyCredential || !authClient.auth.signInWithPasskey;
+  passkeyLogin.onclick = async () => {
+    setAuthBusy(true);
+    try {
+      const { data, error } = await authClient.auth.signInWithPasskey();
+      if (error || !data.session) throw error || new Error("Missing session");
+      unlockOrganizerScreen(data.session);
+      await activateSession(data.session);
+    } catch {
+      setAuthStatus("Не удалось войти с ключом доступа. Можно войти с паролем.", "error");
+    } finally { setAuthBusy(false); }
+  };
+  document.querySelector("#registerPasskey").onclick = async () => {
+    if (!currentSession) return;
+    try {
+      const { error } = await authClient.auth.registerPasskey();
+      showOrganizerSettingsStatus(error ? "Ключ доступа недоступен или создание отменено." : "Ключ доступа добавлен.");
+    } catch { showOrganizerSettingsStatus("Не удалось создать ключ доступа."); }
+  };
+  document.querySelector("#signOutOthers").onclick = async () => {
+    if (!currentSession || !window.confirm("Выйти из Crest на всех остальных устройствах?")) return;
+    try {
+      const { error } = await authClient.auth.signOut({ scope: "others" });
+      showOrganizerSettingsStatus(error ? "Не удалось завершить остальные сеансы." : "Остальные сеансы завершены.");
+    } catch { showOrganizerSettingsStatus("Не удалось завершить остальные сеансы."); }
+  };
   reminderToggle.addEventListener("change", handleReminderToggle);
   morningTimeInput.addEventListener("change", saveReminderSettings);
   eveningTimeInput.addEventListener("change", saveReminderSettings);
@@ -353,6 +437,12 @@
   });
   themeChoices.forEach((button) => {
     button.addEventListener("click", () => applyTheme(button.dataset.themeChoice, { save: true }));
+  });
+  accentChoices.forEach((button) => {
+    button.addEventListener("click", () => applyAccent(button.dataset.accentChoice, { save: true }));
+  });
+  systemTheme.addEventListener("change", () => {
+    if (state.theme === "system") applyTheme("system");
   });
 
   document.addEventListener("keydown", (event) => {
@@ -407,7 +497,15 @@
 
   window.addEventListener("online", handleAppResume);
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") handleAppResume();
+    if (document.visibilityState === "hidden") {
+      backgroundedAt = Date.now();
+      return;
+    }
+    const minutes = Number(localStorage.getItem(`${storageKey}:lock-v2`) || 0);
+    if (currentSession && backgroundedAt !== null &&
+      (minutes === -1 || (minutes > 0 && Date.now() - backgroundedAt >= minutes * 60000))) lockOrganizerScreen();
+    backgroundedAt = null;
+    handleAppResume();
   });
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.addEventListener("message", (event) => {
@@ -424,7 +522,7 @@
     } else if (data.session) {
       activateSession(data.session);
     } else {
-      showSignedOut("Войди или создай аккаунт, чтобы открыть свой календарь.");
+      showSignedOut("Войди, чтобы открыть свой календарь.");
     }
 
     authClient.auth.onAuthStateChange((event, session) => {
@@ -458,7 +556,9 @@
       saveState({ skipCloud: true });
     }
 
-    setAuthenticatedUi(true);
+    const alwaysLock = Number(localStorage.getItem(`${storageKey}:lock-v2`)) === -1;
+    if (alwaysLock && !sessionStorage.getItem(`${storageKey}:unlocked`)) lockOrganizerScreen();
+    else setAuthenticatedUi(!screenLocked);
     renderProfilePhoto();
     renderAccount();
     startAutoSync();
@@ -512,16 +612,10 @@
     else appRoot.setAttribute("aria-hidden", "true");
   }
 
-  function showAuthMode(mode) {
-    const register = mode === "register";
-    loginForm.hidden = register;
-    registerForm.hidden = !register;
-    loginTab.classList.toggle("is-active", !register);
-    registerTab.classList.toggle("is-active", register);
-    loginTab.setAttribute("aria-selected", String(!register));
-    registerTab.setAttribute("aria-selected", String(register));
-    setAuthStatus(register ? "Создай личный аккаунт Crest." : "Войди, чтобы продолжить с любого устройства.");
-    (register ? registerName : loginEmail).focus();
+  function showAuthMode() {
+    loginForm.hidden = false;
+    setAuthStatus("Войди, чтобы продолжить с любого устройства.");
+    loginEmail.focus();
   }
 
   async function loginAccount(event) {
@@ -537,44 +631,9 @@
       setAuthStatus(authErrorMessage(error), "error");
       return;
     }
+    unlockOrganizerScreen(data.session);
+    loginPassword.value = "";
     setAuthStatus("Аккаунт открыт. Загружаем календарь...", "ok");
-    activateSession(data.session);
-  }
-
-  async function registerAccount(event) {
-    event.preventDefault();
-    const name = registerName.value.trim();
-    if (name.length < 2) {
-      setAuthStatus("Имя должно содержать хотя бы 2 символа.", "error");
-      return;
-    }
-    if (registerPassword.value !== registerPasswordConfirm.value) {
-      setAuthStatus("Пароли не совпадают.", "error");
-      return;
-    }
-
-    setAuthBusy(true);
-    setAuthStatus("Создаём личный аккаунт...");
-    const { data, error } = await authClient.auth.signUp({
-      email: registerEmail.value.trim(),
-      password: registerPassword.value,
-      options: {
-        data: { display_name: name },
-        emailRedirectTo: "https://arman22a.github.io/Crest/"
-      }
-    });
-    setAuthBusy(false);
-    if (error) {
-      setAuthStatus(authErrorMessage(error), "error");
-      return;
-    }
-    if (!data.session) {
-      showAuthMode("login");
-      loginEmail.value = registerEmail.value.trim();
-      setAuthStatus("Аккаунт создан. Открой письмо от Crest и подтверди email, затем войди.", "ok");
-      return;
-    }
-    setAuthStatus("Аккаунт создан. Переносим твой календарь...", "ok");
     activateSession(data.session);
   }
 
@@ -1142,9 +1201,9 @@
     return dayForDate(new Date(parts[0], parts[1] - 1, parts[2]), calendarId);
   }
 
-  function ensureDayPlan(key) {
-    const day = dayForKey(key);
-    const store = calendarStore();
+  function ensureDayPlan(key, calendarId = activeCalendar().id) {
+    const day = dayForKey(key, calendarId);
+    const store = calendarStore(calendarId);
     if (!store.dayPlans[key]) {
       store.dayPlans[key] = {
         focus: day.focus,
@@ -1200,6 +1259,9 @@
   }
 
   function migrateState() {
+    for (const key of ["habitsV2", "habitMarksV2", "restV2"]) {
+      if (!state[key] || typeof state[key] !== "object" || Array.isArray(state[key])) state[key] = {};
+    }
     const fallbackUpdatedAt = state.localUpdatedAt || new Date().toISOString();
     state.profileName = String(state.profileName || "").trim().slice(0, 40);
     if (typeof state.useStarterTemplate !== "boolean") state.useStarterTemplate = true;
@@ -1420,17 +1482,96 @@
     return /^([01]\d|2[0-3]):[0-5]\d$/.test(String(value || ""));
   }
 
+  function taskScheduleTime(task) {
+    if (Object.hasOwn(task, "startTime") || Object.hasOwn(task, "endTime")) {
+      return {
+        start: validTime(task.startTime) ? task.startTime : "",
+        end: validTime(task.endTime) ? task.endTime : ""
+      };
+    }
+    const time = String(task.meta || "").match(/(?:^|\s)([01]?\d|2[0-3]):([0-5]\d)(?:\s*[-–—]\s*([01]?\d|2[0-3]):([0-5]\d))?(?!\d)/);
+    if (!time) return { start: "", end: "" };
+    return {
+      start: `${time[1].padStart(2, "0")}:${time[2]}`,
+      end: time[3] ? `${time[3].padStart(2, "0")}:${time[4]}` : ""
+    };
+  }
+
+  function scheduleInterval(task) {
+    const { start, end } = taskScheduleTime(task);
+    if (!start || !end || start === end) return null;
+    const startMinutes = Number(start.slice(0, 2)) * 60 + Number(start.slice(3));
+    const endMinutes = Number(end.slice(0, 2)) * 60 + Number(end.slice(3));
+    return { start: startMinutes, end: endMinutes + (endMinutes < startMinutes ? 1440 : 0) };
+  }
+
+  function occupiedScheduleIntervals(date, sourceKey, taskId, sourceCalendarId) {
+    const blocks = [];
+    for (const offset of [-1, 0, 1]) {
+      const day = new Date(date.getFullYear(), date.getMonth(), date.getDate() + offset);
+      for (const calendar of calendars()) {
+        const plan = effectiveDayForCalendar(dayForDate(day, calendar.id), calendar.id);
+        for (const task of plan.tasks) {
+          if (plan.key === sourceKey && task.id === taskId && calendar.id === sourceCalendarId) continue;
+          const interval = scheduleInterval(task);
+          if (!interval) continue;
+          blocks.push({ start: interval.start + offset * 1440, end: interval.end + offset * 1440 });
+        }
+      }
+    }
+    return blocks.sort((a, b) => a.start - b.start);
+  }
+
+  function nextFreeScheduleStart(interval, occupied) {
+    const duration = interval.end - interval.start;
+    let gapStart = 0;
+    let best = null;
+    const considerGap = (gapEnd) => {
+      const lastStart = Math.min(1439, gapEnd - duration);
+      if (lastStart < gapStart) return;
+      const start = Math.min(lastStart, Math.max(gapStart, interval.start));
+      if (best === null || Math.abs(start - interval.start) <= Math.abs(best - interval.start)) best = start;
+    };
+    for (const block of occupied) {
+      if (block.end <= gapStart) continue;
+      considerGap(block.start);
+      gapStart = block.end;
+      if (gapStart >= 1440) return best;
+    }
+    considerGap(Infinity);
+    return best;
+  }
+
+  function showTaskTimeConflict(interval, occupied) {
+    const start = nextFreeScheduleStart(interval, occupied);
+    taskConflict.hidden = false;
+    taskConflictMessage.textContent = start === null
+      ? "Время пересекается с другой задачей. В этот день свободного интервала нет."
+      : "Время пересекается с другой задачей.";
+    useSuggestedTime.hidden = start === null;
+    if (start === null) return;
+    const clock = (minutes) =>
+      `${String(Math.floor(minutes / 60) % 24).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+    const end = start + interval.end - interval.start;
+    useSuggestedTime.textContent = `Выбрать ${clock(start)}–${clock(end)}`;
+    useSuggestedTime.onclick = () => {
+      taskStartInput.value = clock(start);
+      taskEndInput.value = clock(end);
+      clearTaskScheduleFeedback();
+    };
+  }
+
   function refreshCurrentDate() {
     now = new Date();
     const nextToday = currentDayDate(now);
     if (formatKey(nextToday) === formatKey(today)) return false;
-    if (selectedKey === formatKey(today)) {
+    if (selectedKey === formatKey(today) && !taskModal.classList.contains("is-open")) {
       captureActiveNotesDraft();
       dayNotes.blur();
       selectedKey = formatKey(nextToday);
+      if (formatKey(calendarAnchor) === formatKey(today)) calendarAnchor = nextToday;
     }
     today = nextToday;
-    visibleMonth = new Date(today.getFullYear(), today.getMonth(), 1);
     renderCalendar();
     renderStats();
     return true;
@@ -1444,17 +1585,18 @@
   function handleAppResume() {
     refreshCurrentDate();
     pullCloudState({ auto: true });
-    refreshNotificationSubscription();
+      refreshNotificationSubscription();
   }
 
   function openRequestedDay() {
     const requested = new URLSearchParams(window.location.search).get("date");
     if (!requested || !isDateKey(requested)) return;
     const requestedDay = dayForKey(requested);
-    visibleMonth = new Date(requestedDay.date.getFullYear(), requestedDay.date.getMonth(), 1);
-    renderCalendar();
+    if (formatKey(requestedDay.date) !== requested) return;
     openDay(requested);
-    window.history.replaceState({}, "", window.location.pathname);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("date");
+    window.history.replaceState({}, "", url);
   }
 
   function defaultGoals() {
@@ -1737,20 +1879,28 @@
 
   function renderCalendar() {
     calendarGrid.innerHTML = "";
-    monthTitle.textContent = `${calendarMonthNames[visibleMonth.getMonth()]} ${visibleMonth.getFullYear()}`;
-    const monthDays = buildVisibleMonth();
-    const firstOffset = mondayIndex(monthDays[0].date);
-    for (let i = 0; i < firstOffset; i += 1) {
+    const { dates, periods, offset, title } = calendarPeriod(calendarAnchor, calendarScale);
+    monthTitle.textContent = title;
+    calendarGrid.dataset.scale = calendarScale;
+    calendarWeekdays.hidden = calendarScale !== "month" && calendarScale !== "week";
+    const periodLabel = { day: "день", week: "неделя", month: "месяц", quarter: "квартал", year: "год", years: "период" };
+    const previousLabel = calendarScale === "week" ? "Предыдущая неделя" : `Предыдущий ${periodLabel[calendarScale]}`;
+    const nextLabel = calendarScale === "week" ? "Следующая неделя" : `Следующий ${periodLabel[calendarScale]}`;
+    previousMonthButton.setAttribute("aria-label", previousLabel);
+    previousMonthButton.title = previousLabel;
+    nextMonthButton.setAttribute("aria-label", nextLabel);
+    nextMonthButton.title = nextLabel;
+    const addSpacer = () => {
       const spacer = document.createElement("div");
       spacer.className = "day-cell is-empty";
       calendarGrid.appendChild(spacer);
-    }
-
-    monthDays.forEach((day) => {
-      const entry = readEntry(day.key);
+    };
+    for (let i = 0; i < offset; i += 1) addSpacer();
+    dates.forEach((date) => {
+      const day = dayForDate(date);
       const button = document.createElement("button");
-      const visibleDay = effectiveDay(day);
-      const status = calendarDayStatus(visibleDay, entry);
+      const rows = agendaRows(day.key);
+      const status = calendarDayStatus({ tasks: rows }, { tasks: Object.fromEntries(rows.map((item) => [item.id, item.done])) });
       button.type = "button";
       button.className = `day-cell is-${status.kind} ${day.key === formatKey(today) ? "is-today" : ""}`;
       button.classList.toggle("is-selected", day.key === selectedKey);
@@ -1759,75 +1909,188 @@
       button.setAttribute("aria-label", `${formatDate(day.date)}, ${weekdayNames[day.date.getDay()]}, ${status.label}`);
       button.innerHTML = `
         <span class="day-number">
+          ${status.ratio === null ? "" : `<svg class="day-progress-ring" viewBox="0 0 40 40" aria-hidden="true">
+            <circle class="day-ring-track" cx="20" cy="20" r="17" pathLength="100"></circle>
+            <circle class="day-ring-value" cx="20" cy="20" r="17" pathLength="100"
+              stroke-dasharray="${status.ratio * 100} 100" transform="rotate(-90 20 20)"></circle>
+          </svg>`}
           <span>${day.date.getDate()}</span>
         </span>
       `;
       button.addEventListener("click", () => openDay(day.key));
+      button.addEventListener("contextmenu", (event) => {
+        event.preventDefault();
+        openDateActions(day.key);
+      });
+      let longPress;
+      button.addEventListener("pointerdown", (event) => {
+        if (event.pointerType === "touch") longPress = setTimeout(() => openDateActions(day.key), 550);
+      });
+      for (const event of ["pointerup", "pointercancel", "pointerleave", "touchmove"]) {
+        button.addEventListener(event, () => clearTimeout(longPress), { passive: true });
+      }
+      button.addEventListener("keydown", (event) => {
+        if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+          event.preventDefault(); openDateActions(day.key);
+        }
+      });
       calendarGrid.appendChild(button);
     });
-
-    const renderedCells = firstOffset + monthDays.length;
-    const trailingCells = (7 - (renderedCells % 7)) % 7;
-    for (let i = 0; i < trailingCells; i += 1) {
-      const spacer = document.createElement("div");
-      spacer.className = "day-cell is-empty";
-      calendarGrid.appendChild(spacer);
+    if (calendarScale === "month") {
+      const trailing = (7 - ((offset + dates.length) % 7)) % 7;
+      for (let i = 0; i < trailing; i += 1) addSpacer();
     }
-
-    calendarGrid.classList.remove("calendar-enter");
-    void calendarGrid.offsetWidth;
-    calendarGrid.classList.add("calendar-enter");
+    periods.forEach(({ date, label, scale }) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "calendar-period-cell";
+      button.textContent = label;
+      button.addEventListener("click", () => selectCalendarPeriod(date, scale));
+      calendarGrid.appendChild(button);
+    });
     renderDay();
   }
 
-  function buildVisibleMonth() {
-    const result = [];
-    const year = visibleMonth.getFullYear();
-    const month = visibleMonth.getMonth();
-    const totalDays = new Date(year, month + 1, 0).getDate();
-    for (let dayNumber = 1; dayNumber <= totalDays; dayNumber += 1) {
-      result.push(dayForDate(new Date(year, month, dayNumber)));
+  function calendarPeriod(anchor, scale) {
+    const year = anchor.getFullYear();
+    const month = anchor.getMonth();
+    const date = anchor.getDate();
+    const result = { dates: [], periods: [], offset: 0, title: "" };
+    const days = (start, length) => Array.from({ length }, (_, index) =>
+      new Date(start.getFullYear(), start.getMonth(), start.getDate() + index));
+    if (scale === "day") {
+      result.dates = [anchor];
+      result.title = `${formatDate(anchor)} ${year}`;
+    } else if (scale === "week") {
+      const start = new Date(year, month, date - mondayIndex(anchor));
+      result.dates = days(start, 7);
+      const end = result.dates[6];
+      const firstLabel = start.getFullYear() !== end.getFullYear()
+        ? `${formatDate(start)} ${start.getFullYear()}`
+        : start.getMonth() !== end.getMonth() ? formatDate(start) : start.getDate();
+      result.title = `${firstLabel}–${formatDate(end)} ${end.getFullYear()}`;
+    } else if (scale === "month") {
+      const start = new Date(year, month, 1);
+      result.dates = days(start, new Date(year, month + 1, 0).getDate());
+      result.offset = mondayIndex(start);
+      result.title = `${calendarMonthNames[month]} ${year}`;
+    } else if (scale === "years") {
+      const firstYear = 1000 + Math.floor((year - 1000) / 5) * 5;
+      result.periods = Array.from({ length: 5 }, (_, index) => {
+        const label = String(firstYear + index);
+        return { date: new Date(Number(label), 0, 1), label, scale: "year" };
+      });
+      result.title = `${firstYear}–${firstYear + 4}`;
+    } else {
+      const quarter = Math.floor(month / 3);
+      const firstMonth = scale === "quarter" ? quarter * 3 : 0;
+      result.periods = Array.from({ length: scale === "quarter" ? 3 : 12 }, (_, index) => {
+        const itemMonth = firstMonth + index;
+        return { date: new Date(year, itemMonth, 1), label: calendarMonthNames[itemMonth], scale: "month" };
+      });
+      result.title = scale === "quarter" ? `${quarter + 1}-й квартал ${year}` : String(year);
     }
     return result;
   }
 
-  function changeMonth(offset) {
-    visibleMonth = new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() + offset, 1);
+  function setCalendarScale(scale) {
+    if (!calendarScales.includes(scale) || calendarScale === scale) return;
+    calendarScale = scale;
+    calendarScaleInput.value = scale;
+    if (scale === "day" && formatKey(calendarAnchor) !== selectedKey) {
+      openDay(formatKey(calendarAnchor), { render: false });
+    }
     renderCalendar();
+    animateCalendar([{ opacity: 0.6, transform: "scale(.98)" }, { opacity: 1, transform: "scale(1)" }]);
+  }
+
+  function selectCalendarPeriod(date, scale) {
+    openDay(formatKey(date), { render: false });
+    setCalendarScale(scale);
+  }
+
+  function changeCalendarPeriod(offset) {
+    const year = calendarAnchor.getFullYear();
+    const month = calendarAnchor.getMonth();
+    const date = calendarAnchor.getDate();
+    const months = { month: 1, quarter: 3, year: 12, years: 60 };
+    const next = calendarScale === "day" || calendarScale === "week"
+      ? new Date(year, month, date + offset * (calendarScale === "day" ? 1 : 7))
+      : new Date(year, month + offset * months[calendarScale], 1);
+    if (next.getFullYear() < 1000 || next.getFullYear() > 9999) return;
+    if (calendarScale === "day") openDay(formatKey(next));
+    else {
+      calendarAnchor = next;
+      renderCalendar();
+    }
+    animateCalendar([{ transform: `translateX(${offset * 20}px)`, opacity: 0.65 },
+      { transform: "translateX(0)", opacity: 1 }]);
+  }
+
+  function animateCalendar(keyframes) {
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      calendarGrid.getAnimations().forEach((animation) => animation.cancel());
+      calendarGrid.animate(keyframes, { duration: 350, easing: "ease-out" });
+    }
   }
 
   function goToToday() {
-    captureActiveNotesDraft();
-    dayNotes.blur();
-    selectedKey = formatKey(today);
-    isEditingDay = false;
-    closeTaskEditor();
-    visibleMonth = new Date(today.getFullYear(), today.getMonth(), 1);
-    renderCalendar();
+    openDay(formatKey(today));
   }
 
   function handleCalendarTouchStart(event) {
-    const touch = event.changedTouches[0];
+    if (event.touches.length === 2) {
+      const distance = calendarPinchDistance(event.touches);
+      calendarTouchStart = { distance, initialDistance: distance };
+      return;
+    }
+    if (event.touches.length !== 1) {
+      calendarTouchStart = null;
+      return;
+    }
+    const touch = event.touches[0];
     calendarTouchStart = { x: touch.clientX, y: touch.clientY };
+  }
+
+  function calendarPinchDistance(touches) {
+    return Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
+  }
+
+  function handleCalendarTouchMove(event) {
+    if (event.touches.length !== 2 || !calendarTouchStart?.initialDistance) return;
+    if (event.cancelable) event.preventDefault();
+    calendarTouchStart.distance = calendarPinchDistance(event.touches);
   }
 
   function handleCalendarTouchEnd(event) {
     if (!calendarTouchStart) return;
-    const touch = event.changedTouches[0];
-    const deltaX = touch.clientX - calendarTouchStart.x;
-    const deltaY = touch.clientY - calendarTouchStart.y;
+    const start = calendarTouchStart;
     calendarTouchStart = null;
+    if (start.initialDistance) {
+      if (event.cancelable) event.preventDefault();
+      const factor = start.distance / start.initialDistance;
+      if (factor > 1.2 || factor < 0.8) {
+        const index = calendarScales.indexOf(calendarScale) + (factor < 0.8 ? 1 : -1);
+        setCalendarScale(calendarScales[index]);
+      }
+      return;
+    }
+    const touch = event.changedTouches[0];
+    const deltaX = touch.clientX - start.x;
+    const deltaY = touch.clientY - start.y;
     if (Math.abs(deltaX) < 48 || Math.abs(deltaX) <= Math.abs(deltaY)) return;
-    changeMonth(deltaX < 0 ? 1 : -1);
+    if (event.cancelable) event.preventDefault();
+    changeCalendarPeriod(deltaX < 0 ? 1 : -1);
   }
 
-  function openDay(key) {
+  function openDay(key, { render = true } = {}) {
     captureActiveNotesDraft();
     dayNotes.blur();
     closeTaskEditor();
     selectedKey = key;
+    calendarAnchor = dayForKey(key).date;
     isEditingDay = false;
-    renderCalendar();
+    if (render) renderCalendar();
   }
 
   function closeDayModal() {
@@ -1838,7 +2101,15 @@
 
   function openProfile() {
     activeModal = "profile";
-    showProfilePage("overview");
+    showProfilePage("settings");
+    document.querySelector("#hapticToggle").checked = state.haptics !== false;
+    document.querySelector("#organizerSettingsStatus").hidden = true;
+    document.querySelector("#registerPasskey").hidden = !currentSession || passkeyLogin.hidden;
+    document.querySelector("#signOutOthers").hidden = !currentSession;
+    document.querySelector("#showOrganizerDevices").hidden = !currentSession;
+    document.querySelector("#showOrganizerAgents").hidden = !currentSession;
+    lockSetting.disabled = !currentSession;
+    lockSetting.value = localStorage.getItem(`${storageKey}:lock-v2`) || "0";
     renderStats();
     renderGoals();
     renderCalendarSettings();
@@ -2035,7 +2306,7 @@
     const photo = state.profilePhoto;
     const hasPhoto = Boolean(photo);
     const name = state.profileName || (currentSession ? accountDisplayName(currentSession.user) : "Пользователь");
-    profileTitle.textContent = name;
+    profileTitle.textContent = "Настройки";
     profileNameInput.value = name;
     avatarFallback.textContent = name.trim().charAt(0).toUpperCase() || "C";
     profilePhoto.src = hasPhoto ? photo : "";
@@ -2049,9 +2320,10 @@
   }
 
   function applyTheme(theme, options = {}) {
-    const selectedTheme = theme === "knight" ? "knight" : "light";
-    document.documentElement.dataset.theme = selectedTheme;
-    themeColor.setAttribute("content", selectedTheme === "knight" ? "#050a12" : "#f7f8f3");
+    const selectedTheme = theme === "knight" ? "dark" : ["dark", "system"].includes(theme) ? theme : "light";
+    const dark = selectedTheme === "dark" || (selectedTheme === "system" && systemTheme.matches);
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    themeColor.setAttribute("content", dark ? "#101012" : "#f6f7fa");
 
     themeChoices.forEach((button) => {
       const isSelected = button.dataset.themeChoice === selectedTheme;
@@ -2062,6 +2334,20 @@
     if (options.save) {
       state.theme = selectedTheme;
       state.themeUpdatedAt = new Date().toISOString();
+      saveState();
+    }
+  }
+
+  function applyAccent(accent, { save = false } = {}) {
+    const selected = Array.from(accentChoices).some((button) => button.dataset.accentChoice === accent)
+      ? accent : "blue";
+    document.documentElement.dataset.accent = selected;
+    accentChoices.forEach((button) => {
+      button.setAttribute("aria-pressed", String(button.dataset.accentChoice === selected));
+    });
+    if (save) {
+      state.accent = selected;
+      state.accentUpdatedAt = new Date().toISOString();
       saveState();
     }
   }
@@ -2122,17 +2408,13 @@
     const status = dayStatus(day, entry);
     selectedWeekday.textContent = weekdayNames[sourceDay.date.getDay()];
     selectedDayNumber.textContent = sourceDay.date.getDate();
-    selectedDate.textContent = `${selectedKey === formatKey(today) ? "Сегодня" : weekdayNames[sourceDay.date.getDay()]}, ${formatDate(sourceDay.date)}${sourceDay.date.getFullYear() !== today.getFullYear() ? ` ${sourceDay.date.getFullYear()}` : ""}`;
-    const completed = day.tasks.filter((task) => entry.tasks[task.id]).length;
-    document.querySelector("#scheduleProgress").textContent = day.tasks.length
-      ? `${completed} из ${day.tasks.length} выполнено`
-      : "На этот день задач нет";
+    const year = sourceDay.date.getFullYear() !== today.getFullYear() ? ` ${sourceDay.date.getFullYear()}` : "";
+    selectedDate.textContent = `${formatDate(sourceDay.date)}${year}, ${weekdayNames[sourceDay.date.getDay()].toLocaleLowerCase("ru")}`;
     selectedCalendarName.textContent = activeCalendar().name;
     loadPill.textContent = status.label;
     loadPill.className = `load-pill ${status.kind}`;
     dayFocus.textContent = day.focus;
     editDayButton.textContent = isEditingDay ? "Готово" : "Изменить";
-    editDayButton.hidden = false;
     dayFocus.contentEditable = isEditingDay ? "true" : "false";
     dayFocus.classList.toggle("is-editable", isEditingDay);
     dayFocus.setAttribute("aria-label", isEditingDay ? "Изменить фокус дня" : "Фокус дня");
@@ -2145,40 +2427,1014 @@
     }
     if (dayNotes.readOnly) dayNotes.readOnly = false;
     taskList.innerHTML = "";
+    const rest = restFor(selectedKey);
+    const restBanner = document.querySelector("#restBanner");
+    restBanner.hidden = !rest;
+    if (rest) {
+      const count = organizer.periodKeys(rest.start, rest.end).length;
+      const dayNumber = organizer.periodKeys(rest.start, selectedKey).length;
+      document.querySelector("#restDayIndex").textContent = `День ${dayNumber} из ${count}`;
+      document.querySelector("#manageRestButton").onclick = () => manageRest(rest);
+    }
 
-    const taskTime = (task) => String(task.meta || "").match(/(?:^|\s)([01]?\d|2[0-3]):([0-5]\d)/)?.slice(1).map((part) => part.padStart(2, "0")).join(":") || "";
-    const orderedTasks = day.tasks.map((task, index) => ({ task, index, time: taskTime(task) }))
-      .sort((a, b) => (a.time || "99:99").localeCompare(b.time || "99:99") || a.index - b.index);
-    orderedTasks.forEach(({ task, index, time }) => {
+    const rows = agendaRows(selectedKey);
+    if (!rows.length && !rest) {
+      const empty = document.createElement("p");
+      empty.className = "schedule-empty";
+      empty.textContent = "На этот день задач нет";
+      taskList.appendChild(empty);
+    }
+    const orderedTasks = rows.map((item) => ({ ...item, ...taskScheduleTime(item.task) }))
+      .sort((a, b) => (a.start || "99:99").localeCompare(b.start || "99:99"));
+    orderedTasks.forEach(({ task, calendarId, done, start, end }) => {
       const row = document.createElement("div");
-      const done = Boolean(entry.tasks[task.id]);
       const type = taskTypeById(task.type);
       row.className = `task-row ${done ? "done" : ""} ${isEditingDay ? "is-editable" : ""}`;
       row.style.setProperty("--task-type-color", type.color);
       row.innerHTML = `
-        <span class="schedule-time">${time || "Без времени"}</span>
-        <button class="check-button" type="button" aria-pressed="${done}" aria-label="${done ? "Снять отметку" : "Выполнить задачу"}: ${escapeAttribute(task.title)}"></button>
+        <span class="schedule-time">${start ? `<time>${start}</time>` : "Без времени"}${end ? `<time>${end}</time>` : ""}</span>
         <button class="task-content-button" type="button" aria-label="Изменить задачу ${escapeAttribute(task.title)}">
           <span class="task-title-line">
             <span class="task-title">${escapeHtml(task.title)}</span>
             <span class="task-type-badge">${escapeHtml(type.name)}</span>
           </span>
+          ${task.challenge ? '<span class="task-challenge-tag">Преодоление</span>' : ""}
           <span class="task-meta">${escapeHtml(task.meta)}</span>
         </button>
-        <button class="schedule-task-menu" type="button" aria-label="Действия с задачей ${escapeAttribute(task.title)}" title="Изменить или удалить">···</button>
+        <button class="check-button" type="button" aria-pressed="${done}" aria-label="${done ? "Снять отметку" : "Выполнить задачу"}: ${escapeAttribute(task.title)}"></button>
       `;
-      row.querySelector("button").addEventListener("click", () => {
-        entry.tasks[task.id] = !entry.tasks[task.id];
-        entry.updatedAt = new Date().toISOString();
+      row.querySelector(".check-button").addEventListener("click", () => {
+        haptic();
+        const ownerEntry = ensureEntry(sourceDay.key, calendarId);
+        ownerEntry.tasks[task.id] = !done;
+        ownerEntry.updatedAt = new Date().toISOString();
+        recordHabitFromTask(task, sourceDay.key, !done, calendarId);
         saveState();
-        renderDay();
         renderCalendar();
         renderStats();
       });
-      row.querySelector(".task-content-button").addEventListener("click", () => openTaskEditor(index));
-      row.querySelector(".schedule-task-menu").addEventListener("click", () => openTaskEditor(index));
+      row.querySelector(".task-content-button").addEventListener("click", () => openTaskEditor(task.id, calendarId));
       taskList.appendChild(row);
     });
+  }
+
+  function legacyHabitId(calendarId, task) {
+    if (task.habitId) return task.habitId;
+    if (task.type !== "habit" && task.type !== "sport") return null;
+    if (!["cold", "english", "review", "sport"].includes(task.id)) return null;
+    return `legacy:${calendarId}:${task.id}`;
+  }
+
+  function allHabits() {
+    const defaults = [
+      ["habits", "cold", "Холодный душ", "daily", []],
+      ["habits", "english", "Английский", "daily", []],
+      ["habits", "review", "Недельный обзор", "weekdays", [6]],
+      ["sport", "sport", "Спорт", "weekdays", [0, 2, 5]]
+    ];
+    const habits = new Map();
+    if (state.useStarterTemplate) {
+      for (const [calendarId, id, name, frequency, days] of defaults) {
+        const key = `legacy:${calendarId}:${id}`;
+        habits.set(key, { id: key, name, versions: [{
+          from: formatKey(planStartDate), frequency, days, every: 1, unit: "fact", amount: 1, mode: "manual"
+        }] });
+      }
+    }
+    for (const habit of Object.values(state.habitsV2)) habits.set(habit.id, habit);
+    return Array.from(habits.values());
+  }
+
+  function restFor(key) {
+    return Object.values(state.restV2).find((period) => !period.cancelled && period.start <= key && key <= period.end);
+  }
+
+  function storedAgendaRows(key) {
+    return calendars().flatMap(({ id: calendarId }) => {
+      const day = effectiveDayForCalendar(dayForKey(key, calendarId), calendarId);
+      const entry = readEntryForCalendar(key, calendarId);
+      return day.tasks.map((task) => ({
+        id: `${calendarId}:${task.id}`, task, calendarId, done: Boolean(entry.tasks[task.id])
+      }));
+    });
+  }
+
+  function habitValue(habit, key, rows = storedAgendaRows(key)) {
+    const record = state.habitMarksV2[`${habit.id}:${key}`];
+    if (record) return record.value;
+    return rows.some(({ task, calendarId, done }) => done && legacyHabitId(calendarId, task) === habit.id) ? 1 : 0;
+  }
+
+  function autoHabitTask(habit, key, rule) {
+    return { id: `habit:${habit.id}:${key}`, habitId: habit.id, title: habit.name,
+      type: "habit", meta: "", startTime: "", endTime: "", automaticHabit: true };
+  }
+
+  function agendaRows(key, { includeRestHidden = false } = {}) {
+    const rows = storedAgendaRows(key);
+    const habits = allHabits();
+    const present = new Set(rows.map(({ calendarId, task }) => legacyHabitId(calendarId, task)));
+    for (const habit of habits) {
+      const rule = organizer.habitRule(habit, key);
+      if (habit.archivedAt && key >= habit.archivedAt) continue;
+      if (rule?.mode !== "auto" || !organizer.autoDue(rule, key) || present.has(habit.id)) continue;
+      const task = autoHabitTask(habit, key, rule);
+      if (state.habitMarksV2[`${habit.id}:${key}`]?.skipSchedule) continue;
+      rows.push({ id: task.id, task, calendarId: "tasks", done: false });
+    }
+    const rest = includeRestHidden ? null : restFor(key);
+    return rows.filter(({ task, calendarId }) => !rest || legacyHabitId(calendarId, task)
+      || (task.createdAt && task.createdAt >= rest.updatedAt)).map((row) => {
+      const id = legacyHabitId(row.calendarId, row.task);
+      const habit = id && habits.find((item) => item.id === id);
+      if (!habit) return row;
+      const rule = organizer.habitRule(habit, key);
+      return { ...row, done: habitValue(habit, key, rows) >= (rule?.amount || 1) };
+    });
+  }
+
+  function setHabitValue(id, key, value, extra = {}) {
+    const markId = `${id}:${key}`;
+    state.habitMarksV2[markId] = { ...state.habitMarksV2[markId], habitId: id, date: key,
+      value, ...extra, updatedAt: new Date().toISOString() };
+  }
+
+  function recordHabitFromTask(task, key, done, calendarId = "tasks") {
+    const id = legacyHabitId(calendarId, task);
+    const habit = allHabits().find((item) => item.id === id);
+    if (habit) setHabitValue(id, key, done ? organizer.habitRule(habit, key)?.amount || 1 : 0);
+  }
+
+  function disciplineStreak() {
+    let count = 0;
+    const current = formatKey(today);
+    const lower = earliestOrganizerDate();
+    for (let key = current; key >= lower; key = organizer.shift(key, -1)) {
+      const rows = agendaRows(key);
+      const rest = restFor(key);
+      if (rest) {
+        const required = allHabits().filter((habit) =>
+          (!habit.archivedAt || key < habit.archivedAt) && organizer.due(organizer.habitRule(habit, key), key));
+        if (!required.length) continue;
+        if (required.every((habit) => habitValue(habit, key) >= organizer.habitRule(habit, key).amount)) count++;
+        else if (key !== current) break;
+      } else if (rows.length && rows.every((row) => row.done)) {
+        count++;
+      } else if (key !== current) break;
+    }
+    return count;
+  }
+
+  function earliestOrganizerDate() {
+    const keys = [formatKey(today)];
+    if (state.useStarterTemplate) keys.push(formatKey(planStartDate));
+    for (const calendar of calendars()) {
+      const store = calendarStore(calendar.id);
+      keys.push(...Object.keys(store.dayPlans), ...Object.keys(store.entries));
+    }
+    keys.push(...allHabits().flatMap((habit) => habit.versions.map((rule) => rule.from)));
+    keys.push(...Object.values(state.restV2).filter((item) => !item.cancelled).map((item) => item.start));
+    return keys.filter(isDateKey).sort()[0];
+  }
+
+  function showOrganizerPage(page) {
+    organizerPage = page;
+    planningSpace.hidden = page !== "calendar";
+    habitSpace.hidden = page !== "habits";
+    analyticsSpace.hidden = page !== "analytics";
+    document.querySelectorAll("[data-organizer-page]").forEach((button) => {
+      if (button.dataset.organizerPage === page) button.setAttribute("aria-current", "page");
+      else button.removeAttribute("aria-current");
+    });
+    if (page === "habits") renderHabits();
+    if (page === "analytics") renderAnalytics();
+    if (page === "calendar") renderCalendar();
+  }
+
+  function bindOrganizerRail() {
+    const handle = document.querySelector("#organizerRailHandle");
+    const layout = handle.closest(".organizer-layout");
+    const nav = handle.closest(".organizer-nav");
+    let start = null;
+    const width = (value) => {
+      layout.style.setProperty("--rail-width", `${value}px`);
+      handle.setAttribute("aria-valuenow", String(value));
+    };
+    const finish = (value) => {
+      layout.classList.remove("rail-dragging");
+      width(value < 45 ? 10 : 90);
+      nav.querySelectorAll("button").forEach((button) => { button.inert = value < 45; });
+      start = null;
+    };
+    handle.setAttribute("aria-valuemin", "10");
+    handle.setAttribute("aria-valuemax", "90");
+    width(90);
+    handle.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      start = { x: event.clientX, width: nav.getBoundingClientRect().width };
+      handle.setPointerCapture(event.pointerId);
+      layout.classList.add("rail-dragging");
+    });
+    const update = (event) => Math.min(90, Math.max(10, start.width + event.clientX - start.x));
+    handle.addEventListener("pointermove", (event) => { if (start) width(update(event)); });
+    handle.addEventListener("pointerup", (event) => { if (start) finish(update(event)); });
+    handle.addEventListener("pointercancel", () => { if (start) finish(start.width); });
+    handle.addEventListener("keydown", (event) => {
+      if (!["ArrowLeft", "ArrowRight", "Enter"].includes(event.key)) return;
+      event.preventDefault();
+      finish(event.key === "ArrowRight" || (event.key === "Enter" && handle.getAttribute("aria-valuenow") === "10") ? 90 : 10);
+    });
+    window.matchMedia("(max-width: 760px)").addEventListener("change", (event) => { if (event.matches) finish(90); });
+  }
+
+  function showOrganizerDialog(title, body) {
+    organizerDialog.innerHTML = `<form method="dialog" class="organizer-dialog-head">
+      <h2>${escapeHtml(title)}</h2><button class="icon-button" aria-label="Закрыть">×</button></form>${body}`;
+    if (!organizerDialog.open) organizerDialog.showModal();
+  }
+
+  function renderHabits() {
+    const habits = allHabits();
+    const habit = habits.find(({ id }) => id === openedHabitId);
+    if (habit) {
+      renderHabitHistory(habit);
+      return;
+    }
+    habitSpace.innerHTML = `<header class="organizer-section-head"><h2>Привычки</h2>
+      <button class="primary-button compact-button" type="button" data-new-habit>Добавить привычку</button></header>
+      <div class="habit-cards"></div>`;
+    habitSpace.querySelector("[data-new-habit]").onclick = () => openHabitSettings(null);
+    const cards = habitSpace.querySelector(".habit-cards");
+    const visible = habits.filter((item) => !item.archivedAt);
+    if (!visible.length) cards.textContent = "Пока нет привычек";
+    for (const item of visible) {
+      const card = document.createElement("article");
+      card.className = "organizer-habit-card";
+      card.innerHTML = `<button class="habit-open" type="button">${escapeHtml(item.name)}</button>
+        <button class="icon-button habit-info" type="button" aria-label="Настроить привычку ${escapeAttribute(item.name)}">ⓘ</button>`;
+      card.querySelector(".habit-open").onclick = () => {
+        openedHabitId = item.id;
+        habitHistoryDate = formatKey(today);
+        renderHabits();
+      };
+      card.querySelector(".habit-info").onclick = () => openHabitSettings(item);
+      cards.appendChild(card);
+    }
+  }
+
+  function renderHabitHistory(habit) {
+    const keys = analyticsKeys(habitHistoryScale, habitHistoryDate);
+    const current = formatKey(today);
+    const history = organizer.habitTotals(habit, keys, (item, key) => habitValue(item, key), keys.length);
+    const week = analyticsKeys("week", current);
+    const weekTotals = organizer.habitTotals(habit, week, (item, key) => habitValue(item, key), 7);
+    habitSpace.innerHTML = `<header class="organizer-section-head"><button class="secondary-button compact-button" data-habits-back>‹ Все привычки</button>
+      <button class="icon-button" data-habit-settings aria-label="Настроить привычку">ⓘ</button></header>
+      <h2>${escapeHtml(habit.name)}</h2>
+      <div class="habit-metrics"><span>Выполнено за период <strong>${history.actual}</strong></span>
+      <span>За неделю <strong>${weekTotals.actual}/${weekTotals.target || "—"}</strong></span></div>
+      <div class="organizer-period-controls">
+        <button class="icon-button" data-habit-prev aria-label="Предыдущий период">‹</button>
+        <label><span class="sr-only">Масштаб истории</span><select data-habit-scale>
+          <option value="week">Неделя</option><option value="month">Месяц</option><option value="year">Год</option>
+        </select></label>
+        <button class="icon-button" data-habit-next aria-label="Следующий период">›</button>
+      </div>
+      <p>${formatDate(dayForKey(keys[0]).date)} – ${formatDate(dayForKey(keys.at(-1)).date)} ${keys.at(-1).slice(0, 4)}</p>
+      <div class="habit-history-grid"></div>`;
+    habitSpace.querySelector("[data-habits-back]").onclick = () => { openedHabitId = null; renderHabits(); };
+    habitSpace.querySelector("[data-habit-settings]").onclick = () => openHabitSettings(habit);
+    const scale = habitSpace.querySelector("[data-habit-scale]");
+    scale.value = habitHistoryScale;
+    scale.onchange = () => { habitHistoryScale = scale.value; renderHabits(); };
+    habitSpace.querySelector("[data-habit-prev]").onclick = () => stepHabitHistory(-1);
+    habitSpace.querySelector("[data-habit-next]").onclick = () => stepHabitHistory(1);
+    const grid = habitSpace.querySelector(".habit-history-grid");
+    for (const key of keys) {
+      const rule = organizer.habitRule(habit, key);
+      const button = document.createElement("button");
+      const value = habitValue(habit, key);
+      button.type = "button";
+      button.textContent = habitHistoryScale === "year" ? key.slice(5).replace("-", "/") : Number(key.slice(-2));
+      button.setAttribute("aria-label", `${key}: ${value}`);
+      button.setAttribute("aria-pressed", String(Boolean(rule && value >= rule.amount)));
+      button.disabled = !rule || (habit.archivedAt && key >= habit.archivedAt);
+      button.onclick = () => openHabitMark(habit, key, rule, value);
+      grid.appendChild(button);
+    }
+  }
+
+  function stepHabitHistory(offset) {
+    const date = dayForKey(habitHistoryDate).date;
+    habitHistoryDate = habitHistoryScale === "week" ? organizer.shift(habitHistoryDate, offset * 7)
+      : formatKey(new Date(date.getFullYear(), date.getMonth() + offset * (habitHistoryScale === "year" ? 12 : 1), 1));
+    renderHabits();
+  }
+
+  function openHabitMark(habit, key, rule, value) {
+    const linked = storedAgendaRows(key).some(({ task, calendarId }) => legacyHabitId(calendarId, task) === habit.id);
+    const manual = rule.mode === "manual" && !linked;
+    const save = (amount) => {
+      haptic();
+      setHabitValue(habit.id, key, amount);
+      for (const { task, calendarId } of storedAgendaRows(key)) {
+        if (legacyHabitId(calendarId, task) !== habit.id) continue;
+        const entry = ensureEntry(key, calendarId);
+        entry.tasks[task.id] = amount >= rule.amount;
+        entry.updatedAt = new Date().toISOString();
+      }
+      saveState();
+      renderHabits();
+      renderStats();
+    };
+    if (rule.unit === "fact" && !manual) {
+      save(value ? 0 : 1);
+      return;
+    }
+    showOrganizerDialog(habit.name, `<form class="organizer-form" data-habit-mark>
+      <label>${rule.unit === "minutes" ? "Минуты" : rule.unit === "count" ? "Количество" : "Выполнено"}
+      <input name="amount" type="number" min="0" max="${rule.unit === "fact" ? 1 : 10000}" value="${value}" required></label>
+      <div class="organizer-form-actions"><button class="primary-button">Сохранить</button>
+      ${manual ? '<button class="secondary-button" type="button" data-schedule-habit>Добавить в расписание</button>' : ""}</div></form>`);
+    const form = organizerDialog.querySelector("[data-habit-mark]");
+    form.onsubmit = (event) => {
+      event.preventDefault();
+      save(Number(new FormData(form).get("amount")));
+      organizerDialog.close();
+    };
+    const add = form.querySelector("[data-schedule-habit]");
+    if (add) add.onclick = () => {
+      const plan = ensureDayPlan(key, "tasks");
+      plan.tasks.push({ ...autoHabitTask(habit, key), automaticHabit: false });
+      plan.updatedAt = new Date().toISOString();
+      saveState();
+      organizerDialog.close();
+      openDay(key);
+      showOrganizerPage("calendar");
+    };
+  }
+
+  function openHabitSettings(habit) {
+    const current = formatKey(today);
+    const rule = habit ? organizer.habitRule(habit, current) || habit.versions.at(-1) : {};
+    showOrganizerDialog(habit ? "Настроить привычку" : "Новая привычка", `<form class="organizer-form" data-habit-form>
+      <label>Название<input name="title" maxlength="80" required></label>
+      <label>Повторение<select name="frequency"><option value="daily">Ежедневно</option>
+        <option value="weekly">Несколько раз в неделю</option><option value="weekdays">Дни недели</option>
+        <option value="monthly">Несколько раз в месяц</option><option value="interval">Каждые N дней</option></select></label>
+      <label data-habit-every>Периодичность<input name="every" type="number" min="1" max="366" value="1" required></label>
+      <fieldset data-habit-weekdays><legend>Дни недели</legend>${["Пн","Вт","Ср","Чт","Пт","Сб","Вс"]
+        .map((label, index) => `<label class="inline-choice"><input type="checkbox" name="weekday" value="${index}">${label}</label>`).join("")}</fieldset>
+      <label>Измерение<select name="unit"><option value="fact">Факт выполнения</option>
+        <option value="minutes">Продолжительность в минутах</option><option value="count">Количество</option></select></label>
+      <label data-habit-amount>Норма<input name="amount" type="number" min="1" max="10000" value="1" required></label>
+      <label>Расписание<select name="mode"><option value="private">Только в привычках</option>
+        <option value="manual">Добавлять вручную</option><option value="auto">Добавлять автоматически</option></select></label>
+      <p role="alert" data-habit-error hidden></p>
+      <div class="organizer-form-actions"><button class="primary-button">Сохранить</button>
+      ${habit && !habit.archivedAt ? '<button class="secondary-button" type="button" data-archive-habit>В архив</button>' : ""}</div></form>`);
+    const form = organizerDialog.querySelector("[data-habit-form]");
+    const field = (name) => form.elements.namedItem(name);
+    field("title").value = habit?.name || "";
+    field("frequency").value = rule.frequency || "daily";
+    field("every").value = rule.every || 1;
+    field("unit").value = rule.unit || "fact";
+    field("amount").value = rule.amount || 1;
+    field("mode").value = rule.mode || "private";
+    form.querySelectorAll("[name=weekday]").forEach((input) => { input.checked = (rule.days || []).includes(Number(input.value)); });
+    const refresh = () => {
+      form.querySelector("[data-habit-every]").hidden = !["weekly", "monthly", "interval"].includes(field("frequency").value);
+      form.querySelector("[data-habit-weekdays]").hidden = field("frequency").value !== "weekdays";
+      form.querySelector("[data-habit-amount]").hidden = field("unit").value === "fact";
+    };
+    form.onchange = refresh;
+    refresh();
+    form.onsubmit = (event) => {
+      event.preventDefault();
+      const data = new FormData(form);
+      const name = data.get("title").trim();
+      const frequency = data.get("frequency");
+      const days = data.getAll("weekday").map(Number);
+      const every = Number(data.get("every"));
+      if (!name || (frequency === "weekdays" && !days.length) ||
+        (frequency === "weekly" && every > 7) || (frequency === "monthly" && every > 31)) {
+        const error = form.querySelector("[data-habit-error]");
+        error.hidden = false;
+        error.textContent = "Проверь название, дни недели и периодичность.";
+        return;
+      }
+      const versions = (habit?.versions || []).filter((item) => item.from < current);
+      versions.push({ from: current, frequency, days, every, unit: data.get("unit"),
+        amount: data.get("unit") === "fact" ? 1 : Number(data.get("amount")), mode: data.get("mode") });
+      const id = habit?.id || crypto.randomUUID();
+      state.habitsV2[id] = { ...habit, id, name, versions, updatedAt: new Date().toISOString() };
+      saveState();
+      organizerDialog.close();
+      renderHabits();
+      renderStats();
+    };
+    const archive = form.querySelector("[data-archive-habit]");
+    if (archive) archive.onclick = () => {
+      state.habitsV2[habit.id] = { ...habit, archivedAt: current, updatedAt: new Date().toISOString() };
+      saveState();
+      openedHabitId = null;
+      organizerDialog.close();
+      renderHabits();
+      renderStats();
+    };
+  }
+
+  function analyticsKeys(period, anchor = formatKey(today)) {
+    const date = dayForKey(anchor).date;
+    const year = date.getFullYear();
+    const month = date.getMonth();
+    if (period === "day") return [anchor];
+    if (period === "week") {
+      const start = organizer.shift(anchor, -organizer.weekday(anchor));
+      return organizer.periodKeys(start, organizer.shift(start, 6));
+    }
+    if (period === "all") return organizer.periodKeys(earliestOrganizerDate(), anchor);
+    if (period === "custom") return validOrganizerRange(analyticsStart, analyticsEnd) ? organizer.periodKeys(analyticsStart, analyticsEnd) : [];
+    const first = period === "year" ? 0 : period === "quarter" ? Math.floor(month / 3) * 3 : month;
+    const length = period === "year" ? 12 : period === "quarter" ? 3 : 1;
+    return organizer.periodKeys(formatKey(new Date(year, first, 1)), formatKey(new Date(year, first + length, 0)));
+  }
+
+  function validOrganizerRange(start, end) {
+    return isDateKey(start) && isDateKey(end) && start <= end &&
+      formatKey(dayForKey(start).date) === start && formatKey(dayForKey(end).date) === end &&
+      Date.parse(end) - Date.parse(start) <= 3660 * 86400000;
+  }
+
+  function periodAnalysis(keys) {
+    const current = formatKey(today);
+    const elapsed = keys.filter((key) => key <= current);
+    const rowsCache = new Map();
+    const rowsFor = (key) => {
+      if (!rowsCache.has(key)) rowsCache.set(key, agendaRows(key, { includeRestHidden: true }));
+      return rowsCache.get(key);
+    };
+    const habits = allHabits();
+    const getHabits = (dates) => habits.map((habit) => ({
+      name: habit.name, ...organizer.habitTotals(habit,
+        dates.filter((key) => !habit.archivedAt || key < habit.archivedAt),
+        (item, key) => habitValue(item, key, rowsFor(key)), dates.length)
+    })).filter((item) => item.target > 0);
+    const averageHabits = (items) => items.length ? items.reduce((sum, item) => sum + item.score, 0) / items.length : null;
+    const baseFor = (dayKeys) => {
+      const rows = dayKeys.filter((key) => !restFor(key)).flatMap(rowsFor);
+      const challenge = rows.filter(({ task }) => task.challenge);
+      const done = rows.filter((row) => row.done).length;
+      return { values: [organizer.ratio(done, rows.length),
+        organizer.ratio(challenge.filter((row) => row.done).length, challenge.length),
+        averageHabits(getHabits(dayKeys))], done, total: rows.length };
+    };
+    const base = baseFor(elapsed);
+    const stabilityKeys = keys.length === 1 && elapsed.length
+      ? organizer.periodKeys(organizer.shift(elapsed[0], -6), elapsed[0]) : elapsed;
+    const daily = (key) => key > current || restFor(key) ? null : organizer.weighted(baseFor([key]).values);
+    const series = keys.map(daily);
+    const periods = new Set(elapsed.map((key) => restFor(key)?.id).filter(Boolean));
+    const restDays = elapsed.filter((key) => restFor(key)).length;
+    return { ...base, habits: getHabits(elapsed), series,
+      kpi: elapsed.length === 1 && restFor(elapsed[0]) ? null
+        : organizer.weighted([...base.values, organizer.stability(stabilityKeys.map(daily))]),
+      time: organizer.timeDistribution(keys, rowsFor, scheduleInterval),
+      restDays, elapsed: elapsed.length, restPeriods: periods.size };
+  }
+
+  function renderAnalytics() {
+    const periods = [["day","День"],["week","Неделя"],["month","Месяц"],["quarter","Квартал"],["year","Год"],["all","Всё"],["custom","Период"]];
+    analyticsSpace.innerHTML = `<header class="organizer-section-head"><h2>Аналитика</h2>
+      <button class="secondary-button compact-button" data-compare>Сравнить</button></header>
+      <div class="analytics-periods">${periods.map(([id,label]) => `<button type="button" class="secondary-button compact-button"
+        data-analytics-period="${id}" aria-pressed="${id === analyticsPeriod}">${label}</button>`).join("")}</div>
+      <div class="analytics-output"></div>`;
+    analyticsSpace.querySelectorAll("[data-analytics-period]").forEach((button) => {
+      button.onclick = () => {
+        const period = button.dataset.analyticsPeriod;
+        if (period === "custom") openRangeDialog("Период аналитики", analyticsStart, analyticsEnd, (start, end) => {
+          analyticsStart = start; analyticsEnd = end; analyticsPeriod = period; renderAnalytics();
+        });
+        else { analyticsPeriod = period; renderAnalytics(); }
+      };
+    });
+    analyticsSpace.querySelector("[data-compare]").onclick = () => openRangeDialog("Период для сравнения", compareStart, compareEnd, (start, end) => {
+      compareStart = start; compareEnd = end; renderAnalytics();
+    });
+    const output = analyticsSpace.querySelector(".analytics-output");
+    const keys = analyticsKeys(analyticsPeriod);
+    if (!keys.length) { output.textContent = "Нет выбранных дат"; return; }
+    const main = periodAnalysis(keys);
+    const comparison = validOrganizerRange(compareStart, compareEnd)
+      ? periodAnalysis(organizer.periodKeys(compareStart, compareEnd)) : null;
+    const decimal = (n) => Number.isFinite(n) ? new Intl.NumberFormat("ru", { maximumFractionDigits: 1 }).format(n) : "—";
+    const percentage = (n) => Number.isFinite(n) ? `${decimal(n)}%` : "—";
+    const relative = comparison && main.kpi !== null && comparison.kpi > 0
+      ? (main.kpi - comparison.kpi) / comparison.kpi * 100 : null;
+    const block = (title, first, second = "") => `<section class="analytics-block"><h3>${title}</h3>
+      <div class="analytics-comparison ${comparison ? "is-comparing" : ""}"><div>${first}</div>
+      ${comparison ? `<div>${second}</div>` : ""}</div></section>`;
+    const time = (data) => `<ul>${data.time.map(({ type, minutes }) =>
+      `<li>${escapeHtml(type ? taskTypeById(type).name : "Прочее")} <strong>${decimal(minutes / 60)} ч</strong></li>`).join("")}</ul>`;
+    const schedule = (data) => `<strong class="metric">${percentage(data.values[0])}</strong><p>${data.done} из ${data.total} выполнено</p>`;
+    const habits = (data) => data.habits.length ? `<ul>${data.habits.map((habit) =>
+      `<li>${escapeHtml(habit.name)} <strong>${habit.actual}/${habit.target}</strong></li>`).join("")}</ul>` : "<p>Нет данных</p>";
+    const rest = (data) => `<ul><li>Дни отдыха <strong>${data.restDays}</strong></li>
+      <li>Обычные дни <strong>${data.elapsed - data.restDays}</strong></li>
+      <li>Доля отдыха <strong>${percentage(organizer.ratio(data.restDays, data.elapsed))}</strong></li>
+      <li>Периодов отдыха <strong>${data.restPeriods}</strong></li></ul>`;
+    output.innerHTML = `<div class="analytics-dates"><span>${keys[0]} — ${keys.at(-1)}</span>
+      ${comparison ? `<span>${compareStart} — ${compareEnd} <button type="button" class="icon-button" data-clear-comparison aria-label="Убрать сравнение">×</button></span>` : ""}</div>
+      ${block("Личная эффективность", `<strong class="metric">${percentage(main.kpi)}</strong>
+        ${comparison ? ` <span class="kpi-delta" data-direction="${Math.sign(relative || 0)}">${relative === null ? "—" : (relative > 0 ? "+" : "") + percentage(relative)}</span>` : ""}
+        ${performanceChart(main.series)}`, comparison ? `<strong class="metric">${percentage(comparison.kpi)}</strong>${performanceChart(comparison.series)}` : "")}
+      ${block("Распределение времени", time(main), comparison ? time(comparison) : "")}
+      ${block("Выполнение расписания", schedule(main), comparison ? schedule(comparison) : "")}
+      ${block("Общий план привычек", habits(main), comparison ? habits(comparison) : "")}
+      ${block("Отдых", rest(main), comparison ? rest(comparison) : "")}`;
+    output.querySelectorAll(".analytics-chart").forEach((chart, index) => {
+      const series = index === 0 ? main.series : comparison.series;
+      const dates = index === 0 ? keys : organizer.periodKeys(compareStart, compareEnd);
+      chart.onpointermove = (event) => {
+        const box = chart.getBoundingClientRect();
+        const point = Math.max(0, Math.min(series.length - 1, Math.round((event.clientX - box.left) / box.width * (series.length - 1))));
+        chart.nextElementSibling.textContent = `${dates[point]} · ${percentage(series[point])}`;
+      };
+    });
+    const clear = output.querySelector("[data-clear-comparison]");
+    if (clear) clear.onclick = () => { compareStart = ""; compareEnd = ""; renderAnalytics(); };
+  }
+
+  function performanceChart(series) {
+    if (!series.some(Number.isFinite)) return "<p>Нет данных</p>";
+    let path = "";
+    let previous = false;
+    const points = [];
+    series.forEach((value, index) => {
+      if (!Number.isFinite(value)) { previous = false; return; }
+      const x = series.length === 1 ? 300 : index / (series.length - 1) * 600;
+      const y = 110 - value;
+      path += `${previous ? "L" : "M"}${x.toFixed(2)} ${y.toFixed(2)}`;
+      points.push({ x, y });
+      previous = true;
+    });
+    const text = `<svg class="analytics-chart" viewBox="0 0 600 120" role="img" aria-label="Динамика личной эффективности">
+      <path d="M0 10H600M0 60H600M0 110H600" class="chart-grid-line"/>
+      <path pathLength="1" d="${path}" class="chart-performance-line"/>
+      ${points.length <= 31 ? points.map(({ x, y }) => `<circle cx="${x}" cy="${y}" r="2.5"/>`).join("") : ""}</svg>`;
+    return text + '<p class="chart-readout" aria-live="polite"></p>';
+  }
+
+  function openRangeDialog(title, start, end, onSave) {
+    showOrganizerDialog(title, `<form class="organizer-form" data-range-form>
+      <label>Начало<input type="date" name="start" required></label>
+      <label>Окончание<input type="date" name="end" required></label>
+      <p role="alert" data-range-error hidden>Выбери корректный диапазон до 10 лет.</p>
+      <button class="primary-button">Сохранить</button></form>`);
+    const form = organizerDialog.querySelector("[data-range-form]");
+    form.elements.start.value = start || selectedKey;
+    form.elements.end.value = end || selectedKey;
+    form.onsubmit = (event) => {
+      event.preventDefault();
+      const { start, end } = form.elements;
+      if (!validOrganizerRange(start.value, end.value)) { form.querySelector("[data-range-error]").hidden = false; return; }
+      organizerDialog.close();
+      onSave(start.value, end.value);
+    };
+  }
+
+  function openDateActions(key) {
+    if (organizerDialog.open) return;
+    haptic();
+    const rest = restFor(key);
+    showOrganizerDialog(formatDate(dayForKey(key).date), `<div class="organizer-form">
+      <button type="button" class="secondary-button" data-date-period>Выбрать период</button>
+      <button type="button" class="secondary-button" data-date-compare>Сравнить даты или периоды</button>
+      <button type="button" class="secondary-button" data-date-rest>${rest ? "Управление отдыхом" : "Запланировать отдых"}</button></div>`);
+    organizerDialog.querySelector("[data-date-period]").onclick = () => openRangeDialog("Период", key, key, (start, end) => {
+      analyticsStart = start; analyticsEnd = end; analyticsPeriod = "custom"; showOrganizerPage("analytics");
+    });
+    organizerDialog.querySelector("[data-date-compare]").onclick = () => openRangeDialog("Период для сравнения", key, key, (start, end) => {
+      analyticsStart = key; analyticsEnd = key; analyticsPeriod = "custom";
+      compareStart = start; compareEnd = end; showOrganizerPage("analytics");
+    });
+    organizerDialog.querySelector("[data-date-rest]").onclick = () => rest ? manageRest(rest) : planRest(key);
+  }
+
+  function planRest(key) {
+    openRangeDialog("Запланировать отдых", key, key, (start, end) => {
+      if (Object.values(state.restV2).some((item) => !item.cancelled && item.start <= end && start <= item.end)) {
+        showOrganizerDialog("Период пересекается с другим отдыхом", "");
+        return;
+      }
+      const id = crypto.randomUUID();
+      state.restV2[id] = { id, start, end, updatedAt: new Date().toISOString() };
+      saveState(); renderCalendar(); renderStats();
+    });
+  }
+
+  function manageRest(rest) {
+    showOrganizerDialog("Управление отдыхом", `<div class="organizer-form">
+      <p>${rest.start} — ${rest.end}</p><button class="danger-button" type="button" data-cancel-rest>Отменить отдых</button></div>`);
+    organizerDialog.querySelector("[data-cancel-rest]").onclick = () => {
+      state.restV2[rest.id] = { ...rest, cancelled: true, updatedAt: new Date().toISOString() };
+      saveState(); organizerDialog.close(); renderCalendar(); renderStats();
+    };
+  }
+
+  function openOrganizerSearch() {
+    organizerSearch.innerHTML = `<form method="dialog" class="organizer-dialog-head"><h2>Поиск</h2>
+      <button class="icon-button" aria-label="Закрыть">×</button></form>
+      <input class="organizer-search-input" type="search" aria-label="Поиск" placeholder="Поиск" autofocus>
+      <div class="organizer-search-results"></div>`;
+    organizerSearch.showModal();
+    const input = organizerSearch.querySelector("input");
+    input.oninput = () => {
+      const query = input.value.trim().toLocaleLowerCase("ru");
+      const results = organizerSearch.querySelector(".organizer-search-results");
+      results.replaceChildren();
+      if (!query) return;
+      const keys = new Set();
+      for (const { id } of calendars()) {
+        const store = calendarStore(id);
+        for (const key of [...Object.keys(store.dayPlans), ...Object.keys(store.entries)]) if (isDateKey(key)) keys.add(key);
+      }
+      if (state.useStarterTemplate) for (const { key } of plannedDays) keys.add(key);
+      const matches = (text) => text.toLocaleLowerCase("ru").includes(query);
+      const add = (title, detail, action) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.innerHTML = `<strong>${escapeHtml(title)}</strong><small>${escapeHtml(detail)}</small>`;
+        button.onclick = () => { organizerSearch.close(); action(); };
+        results.appendChild(button);
+      };
+      for (const key of Array.from(keys).sort().reverse()) {
+        for (const { task } of agendaRows(key, { includeRestHidden: true })) {
+          const type = taskTypeById(task.type).name;
+          if (matches(`${task.title} ${task.meta || ""} ${type}`)) {
+            add(task.title, `${key} · ${type}`, () => { openDay(key); showOrganizerPage("calendar"); });
+          }
+          if (results.childElementCount >= 100) break;
+        }
+        if (results.childElementCount >= 100) break;
+      }
+      for (const habit of allHabits().filter((item) => matches(item.name))) {
+        add(habit.name, habit.archivedAt ? "Привычка в архиве" : "Привычка", () => {
+          openedHabitId = habit.id; habitHistoryDate = formatKey(today); showOrganizerPage("habits");
+        });
+      }
+      if (!results.childElementCount) results.textContent = "Ничего не найдено";
+    };
+  }
+
+  function haptic() {
+    if (state.haptics !== false) navigator.vibrate?.(12);
+  }
+
+  function showOrganizerSettingsStatus(message) {
+    const status = document.querySelector("#organizerSettingsStatus");
+    status.textContent = message;
+    status.hidden = false;
+  }
+
+  function lockOrganizerScreen() {
+    screenLocked = true;
+    if (organizerDialog.open) organizerDialog.close();
+    if (organizerSearch.open) organizerSearch.close();
+    closeTaskEditor();
+    if (activeModal === "profile") closeProfileModal();
+    setAuthenticatedUi(false);
+    setAuthStatus("Crest заблокирован. Войди снова, чтобы продолжить.");
+  }
+
+  function unlockOrganizerScreen(session) {
+    screenLocked = false;
+    sessionStorage.setItem(`crest-user-${session.user.id}:unlocked`, "1");
+  }
+
+  async function organizerRpc(name, args) {
+    if (!currentSession || screenLocked) throw new Error("Sign in required");
+    const { data, error } = await authClient.rpc(name, args);
+    if (error) throw error;
+    return data;
+  }
+
+  async function openOrganizerDevices() {
+    showOrganizerDialog("Устройства", '<div class="organizer-form" data-device-list>Загрузка…</div>');
+    const list = organizerDialog.querySelector("[data-device-list]");
+    try {
+      const devices = await organizerRpc("crest_list_devices");
+      list.replaceChildren();
+      for (const device of devices) {
+        const row = document.createElement("form");
+        row.className = "organizer-form";
+        const agent = device.browser || "";
+        const browser = /Edg\//.test(agent) ? "Edge" : /Firefox\//.test(agent) ? "Firefox"
+          : /Chrome\//.test(agent) ? "Chrome" : /Safari\//.test(agent) ? "Safari" : "Браузер";
+        const os = /iPhone|iPad/.test(agent) ? "iOS" : /Android/.test(agent) ? "Android"
+          : /Windows/.test(agent) ? "Windows" : /Macintosh/.test(agent) ? "macOS" : /Linux/.test(agent) ? "Linux" : "";
+        row.innerHTML = `<label>${escapeHtml([browser, os, device.current_device ? "Это устройство" : ""].filter(Boolean).join(" · "))}
+          <input name="name" maxlength="80" required></label>
+          <small>${escapeHtml(new Date(device.last_active).toLocaleString("ru"))}</small>
+          <div class="organizer-form-actions"><button class="secondary-button compact-button">Переименовать</button>
+          ${device.current_device ? "" : '<button type="button" class="danger-button" data-revoke-device>Завершить сеанс</button>'}</div>`;
+        row.elements.name.value = device.label || [browser, os].filter(Boolean).join(" · ");
+        row.onsubmit = async (event) => {
+          event.preventDefault();
+          try {
+            if (!await organizerRpc("crest_rename_device", { p_session: device.id, p_label: row.elements.name.value })) throw new Error();
+            await openOrganizerDevices();
+          } catch { showOrganizerDialog("Устройство", "<p>Не удалось сохранить название.</p>"); }
+        };
+        const revoke = row.querySelector("[data-revoke-device]");
+        if (revoke) revoke.onclick = async () => {
+          if (!window.confirm("Завершить этот сеанс Crest?")) return;
+          try {
+            await organizerRpc("crest_revoke_device", { p_session: device.id });
+            await openOrganizerDevices();
+          } catch { showOrganizerDialog("Устройство", "<p>Не удалось завершить сеанс.</p>"); }
+        };
+        list.appendChild(row);
+      }
+      if (!devices.length) list.textContent = "Нет активных сеансов";
+    } catch { list.textContent = "Список устройств недоступен."; }
+  }
+
+  async function openOrganizerAgents() {
+    showOrganizerDialog("Интеграции", `<form class="organizer-form" data-agent-form>
+      <label>Имя агента<input name="name" maxlength="80" required></label>
+      <label>Режим<select name="mode"><option value="observe">Наблюдатель</option>
+        <option value="confirm">С подтверждением</option><option value="auto">Автономный</option></select></label>
+      <fieldset><legend>Разрешения</legend>
+      ${[["schedule.read","Читать расписание"],["analytics.read","Читать аналитику"],["task.create","Создавать задачи"],
+        ["task.edit","Редактировать задачи"],["task.move","Переносить задачи"],["task.delete","Удалять задачи"],
+        ["task.complete","Отмечать выполнение"],["habit.manage","Управлять привычками"],["rest.manage","Управлять отдыхом"]]
+        .map(([value,label]) => `<label class="inline-choice"><input type="checkbox" name="scope" value="${value}">${label}</label>`).join("")}</fieldset>
+      <button class="primary-button">Создать доступ</button>
+      <p data-agent-status role="status" hidden></p>
+      <label data-created-key hidden>Ключ доступа<input readonly></label></form>
+      <div class="organizer-form" data-agent-list></div>`);
+    const form = organizerDialog.querySelector("[data-agent-form]");
+    const list = organizerDialog.querySelector("[data-agent-list]");
+    const status = (text) => {
+      const field = form.querySelector("[data-agent-status]");
+      field.hidden = false;
+      field.textContent = text;
+    };
+    const refresh = async () => {
+      const data = await organizerRpc("crest_agent_settings");
+      if (!data) throw new Error();
+      list.replaceChildren();
+      for (const agent of data.agents.filter((item) => !item.revoked_at)) {
+        const row = document.createElement("div");
+        row.className = "organizer-form-actions";
+        const name = document.createElement("strong");
+        name.textContent = agent.name;
+        const button = document.createElement("button");
+        button.className = "danger-button";
+        button.textContent = "Отозвать";
+        button.onclick = async () => {
+          if (!window.confirm("Отозвать доступ этого агента?")) return;
+          try { await organizerRpc("crest_revoke_agent", { p_id: agent.id }); await refresh(); }
+          catch { status("Не удалось отозвать доступ."); }
+        };
+        row.append(name, button);
+        list.appendChild(row);
+      }
+      for (const proposal of data.proposals) {
+        const row = document.createElement("section");
+        row.className = "agent-proposal";
+        const label = document.createElement("strong");
+        label.textContent = `${proposal.name} · ${proposal.action}`;
+        const preview = document.createElement("pre");
+        preview.textContent = JSON.stringify(proposal.args, null, 2);
+        row.append(label, preview);
+        if (proposal.status === "pending") for (const [approve, text] of [[true, "Одобрить"], [false, "Отклонить"]]) {
+          const button = document.createElement("button");
+          button.className = "secondary-button compact-button";
+          button.textContent = text;
+          button.onclick = async () => {
+            try { await organizerRpc("crest_review_proposal", { p_id: proposal.id, p_approve: approve }); await refresh(); }
+            catch { status("Не удалось сохранить решение."); }
+          };
+          row.appendChild(button);
+        }
+        list.appendChild(row);
+      }
+      if (data.log.length) {
+        const details = document.createElement("details");
+        const summary = document.createElement("summary");
+        summary.textContent = "Журнал действий";
+        details.appendChild(summary);
+        for (const item of data.log) {
+          const line = document.createElement("p");
+          line.textContent = `${new Date(item.created_at).toLocaleString("ru")} · ${item.name} · ${item.action} · ${item.outcome}`;
+          details.appendChild(line);
+        }
+        list.appendChild(details);
+      }
+    };
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      const data = new FormData(form);
+      const mode = data.get("mode");
+      const scope = data.getAll("scope").filter((item) => mode !== "observe" || item.endsWith(".read"));
+      if (!scope.length) { status("Выбери хотя бы одно разрешение."); return; }
+      try {
+        const secret = await organizerRpc("crest_create_agent",
+          { p_name: data.get("name"), p_mode: mode, p_scopes: scope });
+        const field = form.querySelector("[data-created-key]");
+        field.hidden = false;
+        field.querySelector("input").value = secret;
+        status("Ключ показан один раз.");
+        await refresh();
+      } catch { status("Не удалось создать доступ."); }
+    };
+    try { await refresh(); }
+    catch { status("Интеграции недоступны."); }
+  }
+
+  function organizerBackupPayload() {
+    const payload = exportProgressState();
+    delete payload.pendingLegacyImport;
+    delete payload.recoveryPending;
+    return payload;
+  }
+
+  function downloadOrganizerFile(name, body, type) {
+    const uri = URL.createObjectURL(new Blob([body], { type }));
+    const link = document.createElement("a");
+    link.href = uri;
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(uri), 1000);
+  }
+
+  function organizerBackupKey() {
+    return `${storageKey}:backups-v2`;
+  }
+
+  function readOrganizerBackups() {
+    try { return JSON.parse(localStorage.getItem(organizerBackupKey()) || "[]"); }
+    catch { return []; }
+  }
+
+  function makeOrganizerBackup(existing = readOrganizerBackups()) {
+    const backup = { format: "crest-progress-v2", at: new Date().toISOString(), payload: organizerBackupPayload() };
+    const next = [backup, ...existing].slice(0, 5);
+    try { localStorage.setItem(organizerBackupKey(), JSON.stringify(next)); }
+    catch { return null; }
+    return backup;
+  }
+
+  function openOrganizerBackups() {
+    showOrganizerDialog("Резервные копии", `<div class="organizer-form">
+      <button class="primary-button" type="button" data-backup-create>Скачать копию JSON</button>
+      <label>Импорт копии JSON<input type="file" accept=".json,application/json" data-backup-file></label>
+      ${currentSession ? '<button class="secondary-button" type="button" data-cloud-backup>Создать облачную копию</button>' : ""}
+      <p data-backup-status role="status" hidden></p><div data-backup-list></div><div data-cloud-backup-list></div></div>`);
+    const list = organizerDialog.querySelector("[data-backup-list]");
+    const status = organizerDialog.querySelector("[data-backup-status]");
+    const message = (text) => { status.textContent = text; status.hidden = false; };
+    const download = (backup) => downloadOrganizerFile(`crest-${backup.at.slice(0, 10)}.json`,
+      JSON.stringify(backup), "application/json");
+    const renderList = () => {
+      list.replaceChildren();
+      readOrganizerBackups().forEach((backup) => {
+        const row = document.createElement("div");
+        row.className = "organizer-form-actions";
+        const title = document.createElement("span");
+        title.textContent = new Date(backup.at).toLocaleString("ru");
+        const button = document.createElement("button");
+        button.className = "secondary-button compact-button";
+        button.textContent = "Скачать";
+        button.onclick = () => download(backup);
+        row.append(title, button);
+        list.appendChild(row);
+      });
+    };
+    renderList();
+    const restore = async (payload) => {
+      if (!validOrganizerBackup(payload)) throw new Error("Invalid backup");
+      if (!window.confirm("Восстановить записи из выбранной копии? Текущие записи будут сохранены отдельной копией.")) return;
+      if (!makeOrganizerBackup()) { message("Не удалось сохранить копию текущего состояния."); return; }
+      if (!localPreview) {
+        const cloud = await cloudRequest("pull", getSyncSettings({ silent: true }));
+        await organizerRpc("crest_create_backup");
+        const saved = await cloudRequest("push", getSyncSettings({ silent: true }), {
+          baseRevision: cloud.revision, payload
+        });
+        applyCloudState(saved.payload, saved.updatedAt, saved.revision);
+      } else {
+        Object.keys(state).forEach((key) => delete state[key]);
+        Object.assign(state, payload);
+        migrateState();
+        saveState({ skipCloud: true });
+      }
+      organizerDialog.close();
+      closeProfileModal();
+      applyTheme(state.theme);
+      applyAccent(state.accent);
+      showOrganizerPage("calendar");
+      renderStats();
+    };
+    const cloudList = organizerDialog.querySelector("[data-cloud-backup-list]");
+    const cloudButton = organizerDialog.querySelector("[data-cloud-backup]");
+    const renderCloudList = async () => {
+      if (!cloudButton) return;
+      try {
+        const items = await organizerRpc("crest_list_backups");
+        cloudList.replaceChildren();
+        for (const backup of items) {
+          const row = document.createElement("div");
+          row.className = "organizer-form-actions";
+          const title = document.createElement("span");
+          const names = { daily: "День", weekly: "Неделя", monthly: "Месяц", manual: "Ручная" };
+          title.textContent = `${names[backup.kind]} · ${new Date(backup.created_at).toLocaleDateString("ru")}`;
+          const button = document.createElement("button");
+          button.className = "secondary-button compact-button";
+          button.textContent = "Восстановить";
+          button.onclick = async () => {
+            try { await restore(await organizerRpc("crest_read_backup", { p_id: backup.id })); }
+            catch { message("Восстановление не выполнено. Проверь подключение и повтори."); }
+          };
+          row.append(title, button);
+          if (backup.kind === "manual") {
+            const remove = document.createElement("button");
+            remove.className = "icon-button";
+            remove.textContent = "×";
+            remove.setAttribute("aria-label", "Удалить ручную копию");
+            remove.onclick = async () => {
+              if (!window.confirm("Удалить эту ручную резервную копию?")) return;
+              try { await organizerRpc("crest_delete_manual_backup", { p_id: backup.id }); await renderCloudList(); }
+              catch { message("Не удалось удалить копию."); }
+            };
+            row.append(remove);
+          }
+          cloudList.appendChild(row);
+        }
+      } catch { message("Облачные копии недоступны."); }
+    };
+    if (cloudButton) {
+      cloudButton.onclick = async () => {
+        try {
+          if (!await pushCloudState()) throw new Error();
+          await organizerRpc("crest_create_backup");
+          await renderCloudList();
+        } catch { message("Не удалось сохранить облачную копию."); }
+      };
+      void renderCloudList();
+    }
+    organizerDialog.querySelector("[data-backup-create]").onclick = () => {
+      const backup = makeOrganizerBackup();
+      if (backup) { download(backup); renderList(); }
+      else message("Места для новой локальной копии нет.");
+    };
+    organizerDialog.querySelector("[data-backup-file]").onchange = async (event) => {
+      const file = event.target.files[0];
+      if (!file) return;
+      try {
+        if (file.size > 2_000_000) throw new Error("Too large");
+        const { format, payload } = JSON.parse(await file.text());
+        if (format !== "crest-progress-v2" || !validOrganizerBackup(payload)) throw new Error("Invalid backup");
+        await restore(payload);
+      } catch {
+        message("Не удалось прочитать совместимую копию Crest.");
+      } finally { event.target.value = ""; }
+    };
+  }
+
+  function validOrganizerBackup(payload) {
+    if (!payload || !Array.isArray(payload.calendars) || !payload.calendarData ||
+      typeof payload.calendarData !== "object" || Array.isArray(payload.calendarData)) return false;
+    const blocked = /^(?:__proto__|constructor|prototype|password|access_token|refresh_token|syncCode|apiKey|notificationEndpoint)$/i;
+    const check = (node, depth = 0) => {
+      if (depth > 20) return false;
+      if (!node || typeof node !== "object") return true;
+      return Object.entries(node).every(([key, value]) => !blocked.test(key) && check(value, depth + 1));
+    };
+    if (!check(payload)) return false;
+    return Object.values(payload.calendarData).every((store) => store && typeof store === "object"
+      && Object.entries(store.dayPlans || {}).every(([key, plan]) => isDateKey(key) && Array.isArray(plan?.tasks)
+        && plan.tasks.every((task) => typeof task?.id === "string" && typeof task.title === "string"))
+      && Object.entries(store.entries || {}).every(([key, entry]) => isDateKey(key) && entry?.tasks && typeof entry.tasks === "object"));
+  }
+
+  function exportOrganizerCsv() {
+    const quote = (value) => {
+      const str = String(value ?? "");
+      return `"${(/^[=+@\-\t\r\n]/.test(str) ? "'" + str : str).replace(/"/g, '""')}"`;
+    };
+    const header = ["Дата", "Название", "Категория", "Начало", "Окончание", "Выполнено", "Описание"];
+    const lines = [header.map(quote).join(",")];
+    for (const key of organizer.periodKeys(earliestOrganizerDate(), formatKey(today))) {
+      for (const { task, done } of agendaRows(key, { includeRestHidden: true })) {
+        const { start, end } = taskScheduleTime(task);
+        lines.push([key, task.title, taskTypeById(task.type).name, start, end, done ? 1 : 0, task.meta].map(quote).join(","));
+      }
+    }
+    downloadOrganizerFile("crest-schedule.csv", "\ufeff" + lines.join("\r\n"), "text/csv;charset=utf-8");
   }
 
   function toggleDayEditor() {
@@ -2203,15 +3459,20 @@
     dayFocus.blur();
   }
 
-  function openTaskEditor(index) {
-    const plan = ensureDayPlan(selectedKey);
-    const task = plan.tasks[index];
+  function openTaskEditor(taskId, calendarId) {
+    const task = agendaRows(selectedKey, { includeRestHidden: true })
+      .find((item) => item.calendarId === calendarId && item.task.id === taskId)?.task;
     if (!task) return;
-    editingTaskIndex = index;
+    editingTaskId = task.id;
+    editingTaskCalendarId = calendarId;
     taskEditorEyebrow.textContent = "Задача";
     taskEditorTitle.textContent = "Изменить задачу";
     taskTitleInput.value = task.title;
     taskMetaInput.value = task.meta || "";
+    const { start, end } = taskScheduleTime(task);
+    taskStartInput.value = start;
+    taskEndInput.value = end;
+    taskChallengeInput.checked = Boolean(task.challenge);
     renderTaskTypeOptions(task.type || defaultTaskTypeForCalendar());
     newTaskTypeEditor.hidden = true;
     saveTaskButton.textContent = "Сохранить изменения";
@@ -2220,11 +3481,15 @@
   }
 
   function openAddTaskEditor() {
-    editingTaskIndex = null;
+    editingTaskId = null;
+    editingTaskCalendarId = "tasks";
     taskEditorEyebrow.textContent = "Новая задача";
     taskEditorTitle.textContent = "Добавить задачу";
     taskTitleInput.value = "";
     taskMetaInput.value = "";
+    taskStartInput.value = "";
+    taskEndInput.value = "";
+    taskChallengeInput.checked = false;
     renderTaskTypeOptions(defaultTaskTypeForCalendar());
     newTaskTypeEditor.hidden = true;
     newTaskTypeName.value = "";
@@ -2234,6 +3499,8 @@
   }
 
   function showTaskEditor() {
+    taskDateInput.value = selectedKey;
+    clearTaskScheduleFeedback();
     document.body.classList.add("modal-open");
     taskModal.classList.add("is-open");
     taskModal.setAttribute("aria-hidden", "false");
@@ -2243,49 +3510,120 @@
   function closeTaskEditor() {
     taskModal.classList.remove("is-open");
     taskModal.setAttribute("aria-hidden", "true");
-    editingTaskIndex = null;
+    editingTaskId = null;
     if (!activeModal && !calendarEditorModal.classList.contains("is-open")) {
       document.body.classList.remove("modal-open");
     }
   }
 
-  function saveTaskFromEditor() {
+  function clearTaskScheduleFeedback() {
+    taskDateError.hidden = true;
+    taskConflict.hidden = true;
+    useSuggestedTime.onclick = null;
+  }
+
+  function saveTaskFromEditor({ allowConflict = false } = {}) {
     const title = taskTitleInput.value.trim();
     if (!title) {
       taskTitleInput.focus();
       return;
     }
 
-    const plan = ensureDayPlan(selectedKey);
-    if (editingTaskIndex === null) {
-      plan.tasks.push({
-        id: `custom-${Date.now()}-${Math.random().toString(16).slice(2)}`,
-        title,
-        meta: taskMetaInput.value.trim(),
-        type: taskTypeInput.value
-      });
-    } else if (plan.tasks[editingTaskIndex]) {
-      plan.tasks[editingTaskIndex].title = title;
-      plan.tasks[editingTaskIndex].meta = taskMetaInput.value.trim();
-      plan.tasks[editingTaskIndex].type = taskTypeInput.value;
+    if (!taskDateInput.reportValidity()) return;
+    const sourceKey = selectedKey;
+    const targetKey = taskDateInput.value;
+    const calendarId = editingTaskCalendarId;
+    const targetDay = dayForKey(targetKey, calendarId);
+    if (formatKey(targetDay.date) !== targetKey) return;
+    const sourceTasks = agendaRows(sourceKey, { includeRestHidden: true })
+      .filter((row) => row.calendarId === calendarId).map((row) => row.task);
+    const existing = editingTaskId === null ? null : sourceTasks.find((task) => task.id === editingTaskId);
+    if (editingTaskId !== null && !existing) {
+      taskDateError.textContent = "Задача уже изменилась. Закрой редактор и открой её снова.";
+      taskDateError.hidden = false;
+      return;
     }
 
-    plan.updatedAt = new Date().toISOString();
-
+    const task = {
+      ...(existing || { id: crypto.randomUUID(), createdAt: new Date().toISOString() }),
+      title,
+      meta: taskMetaInput.value.trim(),
+      type: taskTypeInput.value,
+      startTime: taskStartInput.value,
+      endTime: taskEndInput.value,
+      challenge: taskChallengeInput.checked
+    };
+    if ((task.endTime && !task.startTime) || (task.startTime && task.startTime === task.endTime)) {
+      taskDateError.textContent = "Укажи время начала и отличающееся от него время окончания.";
+      taskDateError.hidden = false;
+      return;
+    }
+    const moving = existing && sourceKey !== targetKey;
+    const linkedHabitId = legacyHabitId(calendarId, task);
+    if (moving && storedAgendaRows(targetKey).some(({ task: item, calendarId: owner }) =>
+      (owner === calendarId && item.id === task.id) ||
+      (linkedHabitId && legacyHabitId(owner, item) === linkedHabitId))) {
+      taskDateError.textContent = "На эту дату уже запланирована другая копия этой задачи. Выбери другую дату.";
+      taskDateError.hidden = false;
+      return;
+    }
+    const interval = scheduleInterval(task);
+    if (interval && !allowConflict) {
+      const occupied = occupiedScheduleIntervals(targetDay.date, sourceKey, existing?.id, calendarId);
+      if (occupied.some((block) => interval.start < block.end && block.start < interval.end)) {
+        showTaskTimeConflict(interval, occupied);
+        return;
+      }
+    }
+    const timestamp = new Date().toISOString();
+    if (moving && restFor(targetKey)) task.createdAt = timestamp;
+    const targetPlan = ensureDayPlan(targetKey, calendarId);
+    if (!existing || moving) {
+      targetPlan.tasks.push(task);
+    } else {
+      const index = targetPlan.tasks.findIndex((item) => item.id === task.id);
+      if (index < 0) targetPlan.tasks.push(task);
+      else targetPlan.tasks[index] = task;
+    }
+    targetPlan.updatedAt = timestamp;
+    if (moving) {
+      const sourcePlan = ensureDayPlan(sourceKey, calendarId);
+      sourcePlan.tasks = sourcePlan.tasks.filter((item) => item.id !== task.id);
+      sourcePlan.updatedAt = timestamp;
+      const sourceEntry = readEntryForCalendar(sourceKey, calendarId);
+      if (Object.hasOwn(sourceEntry.tasks, task.id)) {
+        const targetEntry = ensureEntry(targetKey, calendarId);
+        targetEntry.tasks[task.id] = sourceEntry.tasks[task.id];
+        delete sourceEntry.tasks[task.id];
+        sourceEntry.updatedAt = timestamp;
+        targetEntry.updatedAt = timestamp;
+      }
+      if (linkedHabitId) {
+        const mark = state.habitMarksV2[`${linkedHabitId}:${sourceKey}`];
+        setHabitValue(linkedHabitId, sourceKey, 0, { skipSchedule: Boolean(task.automaticHabit) });
+        if (mark) setHabitValue(linkedHabitId, targetKey, mark.value);
+      }
+    }
+    calendarStore(calendarId).updatedAt = timestamp;
     saveState();
-    closeTaskEditor();
-    renderDay();
-    renderCalendar();
+    openDay(targetKey);
     renderStats();
   }
 
   function deleteTaskFromEditor() {
-    if (editingTaskIndex === null) return;
-    const plan = ensureDayPlan(selectedKey);
-    const removed = plan.tasks[editingTaskIndex];
-    plan.tasks.splice(editingTaskIndex, 1);
+    if (editingTaskId === null) return;
+    const plan = ensureDayPlan(selectedKey, editingTaskCalendarId);
+    const index = plan.tasks.findIndex((task) => task.id === editingTaskId);
+    const removed = index < 0
+      ? agendaRows(selectedKey).find(({ task }) => task.id === editingTaskId)?.task
+      : plan.tasks.splice(index, 1)[0];
+    if (!removed) return;
+    if (removed.automaticHabit) {
+      const habit = allHabits().find(({ id }) => id === removed.habitId);
+      if (habit) setHabitValue(habit.id, selectedKey, habitValue(habit, selectedKey), { skipSchedule: true });
+    }
     if (removed) {
-      const entry = ensureEntry(selectedKey);
+      const entry = ensureEntry(selectedKey, editingTaskCalendarId);
       delete entry.tasks[removed.id];
       entry.updatedAt = new Date().toISOString();
     }
@@ -2428,7 +3766,7 @@
       });
     });
 
-    const currentStreak = calculateCalendarStreak(activeCalendar().id);
+    const currentStreak = disciplineStreak();
 
     habitScore.textContent = `${percent(habitDone, habitTotal)}%`;
     workScore.textContent = `${percent(workDone, workTotal)}%`;
@@ -2437,6 +3775,16 @@
     streakScore.textContent = streakText;
     topStreakScore.textContent = streakText;
     streakFlame.className.baseVal = `flame-icon ${streakLevelClass(currentStreak)}`;
+    if (lastDisciplineStreak !== null && currentStreak > lastDisciplineStreak) {
+      streakFlame.classList.remove("streak-celebrate");
+      void streakFlame.getBoundingClientRect();
+      streakFlame.classList.add("streak-celebrate");
+      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        topStreakScore.animate([{ opacity: 0.3 }, { opacity: 1 }], 450);
+      }
+      haptic();
+    }
+    lastDisciplineStreak = currentStreak;
     updateCalendarStreakBadges();
     renderProfileCalendarSummary();
   }
@@ -2742,7 +4090,10 @@
     renderReminderSettings();
     renderContentStudio();
     switchWorkspace(state.activeWorkspace || "planning", { save: false });
+    if (organizerPage === "habits") renderHabits();
+    if (organizerPage === "analytics") renderAnalytics();
     applyTheme(state.theme || "light");
+    applyAccent(state.accent);
     if (activeModal === "day") renderDay();
   }
 
@@ -2750,12 +4101,20 @@
     const merged = JSON.parse(JSON.stringify(payload || {}));
     const current = exportProgressState();
     const baselineState = baseline || {};
-    const handledKeys = new Set(["calendarData"]);
+    const handledKeys = new Set(["calendarData", "habitsV2", "habitMarksV2", "restV2"]);
     merged.calendarData = mergeChangedCalendarData(
       merged.calendarData,
       current.calendarData,
       baselineState.calendarData
     );
+    for (const key of ["habitsV2", "habitMarksV2", "restV2"]) {
+      merged[key] = { ...merged[key] };
+      for (const id of Object.keys(current[key] || {})) {
+        if (JSON.stringify(current[key][id]) !== JSON.stringify(baselineState[key]?.[id])) {
+          merged[key][id] = newerUpdatedValue(merged[key][id], current[key][id]);
+        }
+      }
+    }
 
     new Set([...Object.keys(current), ...Object.keys(baselineState)]).forEach((key) => {
       if (!handledKeys.has(key)) preserveChangedValue(merged, current, baselineState, key);
@@ -2769,6 +4128,9 @@
     const merged = { ...server, ...local };
     merged.dayPlans = mergeConcurrentUpdatedMap(server.dayPlans, local.dayPlans);
     merged.calendarData = mergeConcurrentCalendarData(server.calendarData, local.calendarData);
+    for (const key of ["habitsV2", "habitMarksV2", "restV2"]) {
+      merged[key] = mergeConcurrentUpdatedMap(server[key], local[key]);
+    }
 
     new Set([...Object.keys(server), ...Object.keys(local)])
       .forEach((key) => {
@@ -2781,6 +4143,8 @@
       ["profilePhoto", "profileUpdatedAt"],
       ["profilePhotoVersion", "profileUpdatedAt"],
       ["theme", "themeUpdatedAt"],
+      ["accent", "accentUpdatedAt"],
+      ["haptics", "hapticsUpdatedAt"],
       ["calendars", "calendarsUpdatedAt"],
       ["taskTypes", "taskTypesUpdatedAt"],
       ["activeCalendarId", "activeCalendarUpdatedAt"],
@@ -2986,22 +4350,9 @@
     for (let offset = 0; offset <= 45; offset += 1) {
       const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset);
       const key = formatKey(date);
-      const incomplete = [];
-      let total = 0;
-      calendars().forEach((calendar) => {
-        const day = effectiveDayForCalendar(dayForDate(date, calendar.id), calendar.id);
-        const entry = readEntryForCalendar(day.key, calendar.id);
-        total += day.tasks.length;
-        day.tasks
-          .filter((task) => !entry.tasks[task.id])
-          .forEach((task) => {
-            incomplete.push({
-              id: `${calendar.id}:${task.id}`,
-              title: `${calendar.name}: ${task.title}`
-            });
-          });
-      });
-      result[key] = { total, incomplete };
+      const rows = agendaRows(key);
+      result[key] = { total: rows.length, incomplete: rows.filter((row) => !row.done)
+        .map(({ id, task }) => ({ id, title: task.title })) };
     }
     return result;
   }
@@ -3221,10 +4572,10 @@
 
   function calendarDayStatus(day, entry) {
     const done = day.tasks.filter((task) => entry.tasks[task.id]).length;
-    const complete = day.tasks.length > 0 && done === day.tasks.length;
-    return complete
-      ? { kind: "done", label: "Все выполнено" }
-      : { kind: "pending", label: "Не выполнено" };
+    const total = day.tasks.length;
+    if (!total) return { kind: "unscheduled", label: "Нет задач", ratio: null };
+    if (done === total) return { kind: "done", label: "Все выполнено", ratio: 1 };
+    return { kind: "pending", label: `Выполнено ${done} из ${total}`, ratio: done / total };
   }
 
   function initializeContentStudio() {
@@ -3240,9 +4591,9 @@
   }
 
   function switchWorkspace(workspace, options = {}) {
-    const isContent = workspace === "content";
+    const isContent = false;
     state.activeWorkspace = isContent ? "content" : "planning";
-    planningSpace.hidden = isContent;
+    planningSpace.hidden = organizerPage !== "calendar";
     contentSpace.hidden = !isContent;
     planningSpaceButton.classList.toggle("is-active", !isContent);
     contentSpaceButton.classList.toggle("is-active", isContent);
@@ -3829,8 +5180,8 @@
     return escapeAttribute(value).replace(/'/g, "&#39;");
   }
 
-  function ensureEntry(key) {
-    const store = calendarStore();
+  function ensureEntry(key, calendarId = activeCalendar().id) {
+    const store = calendarStore(calendarId);
     if (!store.entries[key]) {
       store.entries[key] = { tasks: {}, energy: 5, notes: "", updatedAt: new Date().toISOString() };
       store.updatedAt = new Date().toISOString();
@@ -3918,7 +5269,7 @@
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("sw.js?v=46").then((registration) => registration.update()).catch(() => {});
+      navigator.serviceWorker.register("sw.js?v=2.0-dev.4").then((registration) => registration.update()).catch(() => {});
     });
   }
 })();

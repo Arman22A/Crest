@@ -1,0 +1,46 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { executeAgentAction, parseAgentRequest } from "../supabase/functions/_shared/agent-operations.ts";
+
+const now = "2026-12-06T09:00:00.000Z";
+const from = "2026-12-06";
+const to = "2026-12-05";
+const fixture = () => ({
+  schemaVersion: 34,
+  profileName: "Private",
+  calendarData: {
+    tasks: {
+      dayPlans: { [from]: { focus: "Keep", tasks: [{ id: "original", title: "Work", type: "work", meta: "Test" }], updatedAt: now } },
+      entries: { [from]: { tasks: { original: true }, energy: 5, notes: "Private", updatedAt: now } },
+      updatedAt: now
+    }
+  }
+});
+
+test("agent request rejects configuration and invalid dates or identifiers", () => {
+  for (const body of [
+    { action: "device.revoke", args: {} },
+    { action: "schedule.read", args: { start: "2026-02-31", end: from } },
+    { action: "task.edit", args: { date: from, id: "original", profileName: "Other" } },
+    { action: "task.create", args: { date: from, title: "New", calendar: "__proto__" } }
+  ]) assert.throws(() => parseAgentRequest(body));
+});
+
+test("agent reads only selected schedule columns", () => {
+  const { action, args } = parseAgentRequest({ action: "schedule.read", args: { start: from, end: from } });
+  const { result } = executeAgentAction(fixture(), action, args, now);
+  assert.equal(result.tasks[0].done, true);
+  assert.doesNotMatch(JSON.stringify(result), /Private|profileName|notes|focus/);
+});
+
+test("agent move preserves task identity and leaves the original payload untouched", () => {
+  const before = fixture();
+  const { action, args } = parseAgentRequest({ action: "task.move", args: { date: from, id: "original", to } });
+  const { payload } = executeAgentAction(before, action, args, now);
+  const store = payload.calendarData.tasks;
+  assert.equal(before.calendarData.tasks.dayPlans[from].tasks.length, 1);
+  assert.equal(store.dayPlans[from].tasks.length, 0);
+  assert.equal(store.dayPlans[to].tasks[0].id, "original");
+  assert.equal(store.entries[to].tasks.original, true);
+  assert.equal(store.entries[from].notes, "Private");
+});

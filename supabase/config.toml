@@ -1,5 +1,9 @@
 project_id = "crest"
 
+[auth]
+enable_signup = false
+enable_anonymous_sign_ins = false
+
 # The legacy mixed function remains configured only for rollback during migration.
 [functions.crest-api]
 verify_jwt = false
@@ -10,4 +14,7 @@ verify_jwt = true
 
 # Cron has no user JWT. Its handler accepts only the dedicated scheduler secret.
 [functions.crest-cron-dispatch]
+verify_jwt = false
+
+[functions.crest-agent-api]
 verify_jwt = false

@@ -30,7 +30,8 @@ const TOP_LEVEL_FIELDS = new Set([
   "notificationPrivacy", "profileName", "profilePhoto", "profilePhotoVersion", "profileUpdatedAt",
   "reminderEvening", "reminderMorning", "reminderTimezone", "reminderUpdatedAt",
   "schemaVersion", "taskTypes", "taskTypesUpdatedAt", "theme", "themeUpdatedAt",
-  "useStarterTemplate"
+  "useStarterTemplate", "accent", "accentUpdatedAt", "haptics", "hapticsUpdatedAt",
+  "habitsV2", "habitMarksV2", "restV2"
 ]);
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -145,7 +146,9 @@ export function validateProgressPayload(value: unknown) {
 
   optionalString(payload.activeCalendarId, "activeCalendarId", 128);
   optionalEnum(payload.activeWorkspace, "activeWorkspace", ["planning", "content"]);
-  optionalEnum(payload.theme, "theme", ["light", "knight"]);
+  optionalEnum(payload.theme, "theme", ["light", "knight", "dark", "system"]);
+  optionalEnum(payload.accent, "accent", ["blue", "gold", "pink", "sky", "red", "green"]);
+  optionalBoolean(payload.haptics, "haptics");
   optionalEnum(payload.notificationPrivacy, "notificationPrivacy", ["neutral", "detailed"]);
   optionalString(payload.profileName, "profileName", 100);
   optionalProfilePhoto(payload.profilePhoto);
@@ -173,7 +176,64 @@ export function validateProgressPayload(value: unknown) {
   if (counters.tasks > LIMITS.totalTasks) throw invalid("too many tasks");
   if (payload.lockedDays !== undefined) expectObject(payload.lockedDays, "lockedDays");
   validateContentStudio(payload.contentStudio);
+  validateOrganizer(payload);
   return payload;
+}
+
+function validateOrganizer(payload: Record<string, unknown>) {
+  const keyed = (value: unknown, field: string, limit: number) => {
+    if (value === undefined) return [];
+    const records = Object.entries(expectObject(value, field));
+    if (records.length > limit) throw invalid(`${field} contains too many records`);
+    return records.map(([key, raw]) => [key, expectObject(raw, field)] as const);
+  };
+  for (const [id, habit] of keyed(payload.habitsV2, "habitsV2", 150)) {
+    expectOnlyKeys(habit, ["id", "name", "versions", "archivedAt", "updatedAt"], "habit");
+    if (expectId(habit.id, "habit id") !== id) throw invalid("habit key mismatch");
+    expectString(habit.name, "habit title", 80);
+    optionalDate(habit.archivedAt, "habit archive date");
+    optionalTimestamp(habit.updatedAt, "habit update");
+    const versions = expectArray(habit.versions, "habit versions", 366);
+    if (!versions.length) throw invalid("habit needs a rule");
+    let previous = "";
+    for (const version of versions) {
+      const rule = expectObject(version, "habit rule");
+      expectOnlyKeys(rule, ["from", "frequency", "days", "every", "unit", "amount", "mode"], "habit rule");
+      const from = expectString(rule.from, "habit rule date", 10);
+      validateDateKey(from, "habit rule date");
+      if (from <= previous) throw invalid("habit rules must be ordered");
+      previous = from;
+      if (!["daily", "weekly", "weekdays", "monthly", "interval"].includes(String(rule.frequency))) throw invalid("invalid habit frequency");
+      const days = expectArray(rule.days, "habit weekdays", 7);
+      days.forEach((day) => expectInteger(day, "habit weekday", 0, 6));
+      if (rule.frequency === "weekdays" && !days.length) throw invalid("select habit weekdays");
+      expectInteger(rule.every, "habit recurrence", 1, rule.frequency === "weekly" ? 7 : rule.frequency === "monthly" ? 31 : 366);
+      if (!["fact", "minutes", "count"].includes(String(rule.unit))) throw invalid("invalid habit unit");
+      expectInteger(rule.amount, "habit target", 1, rule.unit === "fact" ? 1 : 10000);
+      if (!["private", "manual", "auto"].includes(String(rule.mode))) throw invalid("invalid habit schedule mode");
+    }
+  }
+  for (const [id, mark] of keyed(payload.habitMarksV2, "habitMarksV2", 5000)) {
+    expectOnlyKeys(mark, ["habitId", "date", "value", "updatedAt", "skipSchedule"], "habit mark");
+    const habitId = expectId(mark.habitId, "habit id");
+    const date = expectString(mark.date, "habit mark date", 10);
+    validateDateKey(date, "habit mark date");
+    if (`${habitId}:${date}` !== id) throw invalid("habit mark key mismatch");
+    expectInteger(mark.value, "habit progress", 0, 10000);
+    optionalBoolean(mark.skipSchedule, "habit schedule suppression");
+    optionalTimestamp(mark.updatedAt, "habit mark update");
+  }
+  for (const [id, rest] of keyed(payload.restV2, "restV2", 500)) {
+    expectOnlyKeys(rest, ["id", "start", "end", "cancelled", "updatedAt"], "rest");
+    if (expectId(rest.id, "rest id") !== id) throw invalid("rest key mismatch");
+    const start = expectString(rest.start, "rest start", 10);
+    const end = expectString(rest.end, "rest end", 10);
+    validateDateKey(start, "rest start");
+    validateDateKey(end, "rest end");
+    if (start > end || Date.parse(end) - Date.parse(start) > 3660 * 86400000) throw invalid("invalid rest range");
+    optionalBoolean(rest.cancelled, "rest cancellation");
+    optionalTimestamp(rest.updatedAt, "rest update");
+  }
 }
 
 export function validateTimezone(value: unknown) {
@@ -338,11 +398,19 @@ function validateEntries(value: unknown, field: string, counters: { dayRecords: 
 
 function validateTask(value: unknown) {
   const task = expectObject(value, "task");
-  expectOnlyKeys(task, ["id", "title", "meta", "type"], "task");
+  expectOnlyKeys(task, ["id", "title", "meta", "type", "startTime", "endTime", "challenge",
+    "habitId", "automaticHabit", "createdAt"], "task");
   expectId(task.id, "task id");
   expectString(task.title, "task title", LIMITS.taskTitle);
   optionalString(task.meta, "task description", LIMITS.taskMeta);
   expectId(task.type, "task type");
+  optionalTime(task.startTime, "task start");
+  optionalTime(task.endTime, "task end");
+  if (task.endTime && (!task.startTime || task.startTime === task.endTime)) throw invalid("invalid task interval");
+  if (task.habitId !== undefined) expectId(task.habitId, "linked habit");
+  optionalTimestamp(task.createdAt, "task creation");
+  optionalBoolean(task.challenge, "challenge task");
+  optionalBoolean(task.automaticHabit, "automatic habit");
 }
 
 function validateEntry(value: unknown, field: string) {

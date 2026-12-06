@@ -1,11 +1,12 @@
-const cacheName = "crest-v46";
+const cacheName = "crest-v2.0-dev.4";
 const vapidPublicKey = "BA1j44cNJV6QoirknYZOiFPQaLiygwxyVmRbaFCcIm3V5lFmTeM-S1SgctoZXNNR5makhB7ip44OcXjDXNMeRQc";
 const assets = [
   "./",
   "./index.html",
-  "./styles.css?v=45",
+  "./styles.css?v=2.0-dev.4",
   "./vendor/supabase-2.110.3.js?v=30",
-  "./script.js?v=45",
+  "./organizer.js?v=2.0-dev.4",
+  "./script.js?v=2.0-dev.4",
   "./manifest.webmanifest?v=30",
   "./icon.ico?v=30",
   "./icon-192.png",
@@ -25,7 +26,7 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) => Promise.all(
-      keys.filter((key) => key !== cacheName).map((key) => caches.delete(key))
+      keys.filter((key) => key.startsWith("crest-v") && key !== cacheName).map((key) => caches.delete(key))
     ))
   );
   self.clients.claim();
@@ -34,13 +35,13 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   if (event.request.mode === "navigate") {
     event.respondWith(
-      fetch(event.request).catch(() => caches.match("./index.html"))
+      fetch(event.request).catch(async () => (await caches.open(cacheName)).match("./index.html"))
     );
     return;
   }
 
   event.respondWith(
-    fetch(event.request).catch(() => caches.match(event.request, { ignoreSearch: true }))
+    fetch(event.request).catch(async () => (await caches.open(cacheName)).match(event.request))
   );
 });
 

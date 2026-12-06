@@ -61,6 +61,24 @@ test("accepts a bounded Crest payload", () => {
   assert.equal(validateProgressPayload(payload()).schemaVersion, 34);
 });
 
+test("validates the new fields alongside historical calendar data", () => {
+  const value = payload();
+  const updatedAt = "2026-08-26T11:00:00.000Z";
+  value.theme = "system";
+  value.accent = "gold";
+  value.haptics = false;
+  value.habitsV2 = { cold: { id: "cold", name: "Cold shower", updatedAt, versions: [
+    { from: "2026-08-26", frequency: "daily", days: [], every: 1, unit: "fact", amount: 1, mode: "auto" }
+  ] } };
+  value.habitMarksV2 = { "cold:2026-08-26": { habitId: "cold", date: "2026-08-26", value: 1, updatedAt } };
+  value.restV2 = { break: { id: "break", start: "2026-08-27", end: "2026-08-29", updatedAt } };
+  const task = value.calendarData.tasks.dayPlans["2026-08-26"].tasks[0];
+  Object.assign(task, { startTime: "23:30", endTime: "08:00", challenge: true, habitId: "cold", createdAt: updatedAt });
+  assert.deepEqual(validateProgressPayload(value), value);
+  assert.throws(() => validateProgressPayload({ ...value, habitMarksV2: { wrong: value.habitMarksV2["cold:2026-08-26"] } }), HttpError);
+  task.startTime = "";
+  assert.throws(() => validateProgressPayload(value), HttpError);
+});
 test("rejects an unknown action", () => {
   assert.throws(() => validateUserAction({ action: "dispatch" }), (error) => error instanceof HttpError && error.code === "UNKNOWN_ACTION");
 });
