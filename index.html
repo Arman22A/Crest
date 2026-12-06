@@ -11,7 +11,7 @@
     <link rel="icon" href="crest-star.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="apple-touch-icon.png?v=2">
     <link rel="manifest" href="manifest.webmanifest?v=2">
-    <link rel="stylesheet" href="styles.css?v=2.0-dev.10">
+    <link rel="stylesheet" href="styles.css?v=2.0-dev.12">
   </head>
   <body>
     <div class="auth-screen" id="authScreen" aria-live="polite">
@@ -151,6 +151,11 @@
             <button type="button" data-calendar-scale="week">Неделя</button>
             <button type="button" data-calendar-scale="month" aria-pressed="true">Месяц</button>
           </div>
+          <section id="calendarSelection" class="calendar-selection" aria-label="Выбор дат" hidden>
+            <header><strong id="calendarSelectionTitle"></strong><button class="icon-button crest-dismiss" id="cancelCalendarSelection" type="button" aria-label="Отменить выбор дат" title="Отменить выбор дат"></button></header>
+            <p id="calendarSelectionDates" aria-live="polite"></p>
+            <button class="primary-button compact-button" id="confirmCalendarSelection" type="button">Подтвердить</button>
+          </section>
 
           <div class="weekdays" id="calendarWeekdays" aria-hidden="true">
             <span>Пн</span>
@@ -174,12 +179,17 @@
       </div>
 
     </main>
-    <dialog class="organizer-dialog" id="organizerDialog"></dialog>
-    <dialog class="organizer-dialog organizer-search" id="organizerSearch"></dialog>
+    <dialog class="organizer-dialog" id="organizerDialog" aria-labelledby="organizerDialogTitle"></dialog>
+    <dialog class="organizer-dialog organizer-search" id="organizerSearch" aria-labelledby="organizerSearchTitle"></dialog>
+    <div class="schedule-task-actions calendar-date-actions" id="calendarDateActions" popover aria-label="Действия с датой">
+      <button type="button" data-date-action="range"><img src="assets/figma/date-range.svg" alt="">Выбрать период</button>
+      <button type="button" data-date-action="compare"><img src="assets/figma/date-compare.svg" alt="">Сравнить с другой датой</button>
+      <button type="button" data-date-action="rest"><img src="assets/figma/date-rest.svg" alt=""><span>Запланировать отдых</span></button>
+    </div>
     <div class="schedule-task-actions" id="taskActions" popover aria-label="Действия с задачей">
-      <button type="button" data-task-action="edit">Редактировать</button>
-      <button type="button" data-task-action="move">Перенести</button>
-      <button type="button" data-task-action="delete">Удалить</button>
+      <button type="button" data-task-action="edit"><img src="assets/figma/task-edit.svg" alt="">Редактировать</button>
+      <button type="button" data-task-action="move"><img src="assets/figma/task-move.svg" alt="">Перенести</button>
+      <button type="button" data-task-action="delete"><img src="assets/figma/task-delete.svg" alt="">Удалить</button>
     </div>
 
     <div class="profile-modal" id="profileModal" aria-hidden="true">
@@ -465,11 +475,11 @@
             <p class="eyebrow" id="taskEditorEyebrow">Задача</p>
             <h2 id="taskEditorTitle" tabindex="-1">Изменить задачу</h2>
           </div>
-          <button class="icon-button close-button" id="closeTaskEditor" type="button" aria-label="Закрыть редактор" title="Закрыть">×</button>
+          <button class="icon-button close-button crest-dismiss" id="closeTaskEditor" type="button" aria-label="Закрыть редактор" title="Закрыть"></button>
         </div>
         <div class="task-form">
           <label for="taskTitleInput">
-            <span>Название</span>
+            <span id="taskTitleLabel">Название</span>
             <input id="taskTitleInput" type="text" autocomplete="off" placeholder="Введите название">
           </label>
           <div class="task-type-field">
@@ -480,10 +490,11 @@
             </span>
           </div>
           <label for="taskDateInput">
-            <span>Дата</span>
+            <span id="taskDateLabel">Дата</span>
             <input id="taskDateInput" type="date" min="1000-01-01" max="9999-12-31" required>
           </label>
           <p id="taskDateError" role="alert" hidden></p>
+          <span class="task-time-label" aria-hidden="true">Начало / конец</span>
           <div class="task-time-fields">
             <label for="taskStartInput"><span>Начало</span><input id="taskStartInput" type="time"></label>
             <label for="taskEndInput"><span>Окончание</span><input id="taskEndInput" type="time"></label>
@@ -499,11 +510,17 @@
             <span>Описание</span>
             <textarea id="taskMetaInput" rows="2" placeholder="Необязательно"></textarea>
           </label>
-          <label class="task-challenge" for="taskChallengeInput">
-            <span class="task-challenge-icon" aria-hidden="true"></span>
-            <span>Задача на преодоление<small>Не хочу выполнять, но считаю необходимым.</small></span>
-            <input id="taskChallengeInput" type="checkbox" class="settings-switch" role="switch">
-          </label>
+          <div class="task-challenge-block">
+            <label class="task-challenge" for="taskChallengeInput">
+              <img class="task-challenge-icon" src="assets/figma/challenge-switch.svg" alt="">
+              <span>Задача на преодоление<small>Не хочу выполнять, но считаю необходимым.</small></span>
+              <input id="taskChallengeInput" type="checkbox" class="settings-switch" role="switch">
+            </label>
+            <aside class="task-challenge-note" id="taskChallengeNote" hidden>
+              <strong>Сохраняйте баланс</strong>
+              <p>Задачи на преодоление помогают развивать дисциплину. Однако чрезмерная нагрузка может привести к эмоциональному истощению и выгоранию. Увеличивайте нагрузку постепенно и оставляйте достаточно времени для восстановления.</p>
+            </aside>
+          </div>
           <div class="new-task-type" id="newTaskTypeEditor" hidden>
             <input id="newTaskTypeName" type="text" maxlength="24" autocomplete="off" placeholder="Название нового типа">
             <button class="secondary-button compact-button" id="saveTaskTypeButton" type="button">Добавить</button>
@@ -555,6 +572,6 @@
     <script src="vendor/supabase-2.110.3.js?v=30"></script>
     <script src="supabase/functions/_shared/organizer.js?v=2.0-dev.8"></script>
     <script src="settings.js?v=2.0-dev.10"></script>
-    <script src="script.js?v=2.0-dev.10"></script>
+    <script src="script.js?v=2.0-dev.12"></script>
   </body>
 </html>

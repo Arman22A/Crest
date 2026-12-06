@@ -1,13 +1,23 @@
-const cacheName = "crest-v2.0-dev.10";
+const cacheName = "crest-v2.0-dev.12";
 const vapidPublicKey = "BA1j44cNJV6QoirknYZOiFPQaLiygwxyVmRbaFCcIm3V5lFmTeM-S1SgctoZXNNR5makhB7ip44OcXjDXNMeRQc";
 const assets = [
   "./",
   "./index.html",
-  "./styles.css?v=2.0-dev.10",
+  "./styles.css?v=2.0-dev.12",
   "./vendor/supabase-2.110.3.js?v=30",
   "./supabase/functions/_shared/organizer.js?v=2.0-dev.8",
   "./settings.js?v=2.0-dev.10",
-  "./script.js?v=2.0-dev.10",
+  "./script.js?v=2.0-dev.12",
+  "./assets/figma/challenge-switch.svg",
+  "./assets/figma/analytics-rest.svg",
+  "./assets/figma/close.svg",
+  "./assets/figma/date-compare.svg",
+  "./assets/figma/date-range.svg",
+  "./assets/figma/date-rest.svg",
+  "./assets/figma/habit-info.svg",
+  "./assets/figma/task-edit.svg",
+  "./assets/figma/task-move.svg",
+  "./assets/figma/task-delete.svg",
   "./assets/figma/add.svg",
   "./assets/figma/nav-calendar.svg",
   "./assets/figma/nav-habits.svg",

@@ -9,8 +9,8 @@ separately. Browser verification confirmed zero requests to production Supabase.
 | 2. Design | Light, dark, and system modes plus six specified accents. The approved star is in the app and PWA assets. |
 | 3. Navigation | Four mobile destinations; Settings is a page, with a bottom gear in the resizable desktop rail. |
 | 4. Agenda | Existing calendar rows retain their source store and IDs. Overnight intervals, conflicts, moves, and completion persist in the browser. Multi-device race testing for moves remains. |
-| 5. Calendar | Six scales, keyboard/context menu, date rings, swipe and pinch handlers. Device gesture verification remains. |
-| 6. Habits | Five frequencies, three measurements, manual and automatic agenda modes, dated rules, and two-way marks. Weekly/monthly auto scheduling currently uses the first eligible days. Verify historical rules against a sanitized full export. |
+| 5. Calendar | Six scales, a date popover on click/tap or context menu, and in-grid date selection for a range, comparison, or rest. Cross-month selection and touch emulation passed. Device gesture verification remains. |
+| 6. Habits | Five frequencies, three measurements, manual and automatic agenda modes, dated rules, and two-way marks. History uses the same period control as the planner, and the info view is separate from editing. Weekly/monthly auto scheduling currently uses the first eligible days. Verify historical rules against a sanitized full export. |
 | 7. Analytics | Five blocks, segment-colored trend, time donut, weekday schedule bars, habit meters, and a rest calendar. Missing/zero cases, overlaps and overnight time are tested. Stability currently needs two observed days. Flexible targets are prorated for partial periods. Confirm with a representative synthetic or sanitized history. |
 | 8. Rest | Browser verified hiding existing tasks, adding tasks during rest, and reinstating the original agenda on cancellation. |
 | 9. Streak | Three fixed colors, header placement, and rest-aware rules implemented. Long-history and native vibration verification remain. |

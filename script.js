@@ -45,6 +45,7 @@
   let screenLocked = false;
   let calendarAnchor = today;
   let calendarScale = "month";
+  let dateSelection = null;
   let selectedKey = formatKey(today);
   let activeModal = null;
   let isEditingDay = false;
@@ -68,6 +69,11 @@
   const organizerDialog = document.querySelector("#organizerDialog");
   const organizerSearch = document.querySelector("#organizerSearch");
   const taskActions = document.querySelector("#taskActions");
+  const dateActions = document.querySelector("#calendarDateActions");
+  const selectionPanel = document.querySelector("#calendarSelection");
+  const selectionTitle = document.querySelector("#calendarSelectionTitle");
+  const selectionDates = document.querySelector("#calendarSelectionDates");
+  const selectionConfirm = document.querySelector("#confirmCalendarSelection");
   const calendarScaleInput = document.querySelector("#calendarScale");
   const calendarWeekdays = document.querySelector("#calendarWeekdays");
   const calendarTabs = document.querySelector("#calendarTabs");
@@ -117,6 +123,7 @@
   const taskStartInput = document.querySelector("#taskStartInput");
   const taskEndInput = document.querySelector("#taskEndInput");
   const taskChallengeInput = document.querySelector("#taskChallengeInput");
+  const taskChallengeNote = document.querySelector("#taskChallengeNote");
   const taskConflict = document.querySelector("#taskConflict");
   const taskConflictMessage = document.querySelector("#taskConflictMessage");
   const useSuggestedTime = document.querySelector("#useSuggestedTime");
@@ -231,6 +238,16 @@
   calendarScaleInput.addEventListener("change", () => setCalendarScale(calendarScaleInput.value));
   document.querySelectorAll("[data-calendar-scale]").forEach((button) => {
     button.onclick = () => setCalendarScale(button.dataset.calendarScale);
+  });
+  document.querySelector("#cancelCalendarSelection").onclick = cancelDateSelection;
+  selectionConfirm.onclick = confirmDateSelection;
+  taskChallengeInput.onchange = updateTaskChallengeNote;
+  window.addEventListener("resize", () => dateActions.hidePopover?.());
+  dateActions.addEventListener("toggle", () => {
+    if (!dateActions.matches(":popover-open")) {
+      const previous = calendarGrid.querySelector('[aria-expanded="true"]');
+      previous?.setAttribute("aria-expanded", "false");
+    }
   });
   todayButton.addEventListener("click", goToToday);
   calendarGrid.addEventListener("touchstart", handleCalendarTouchStart, { passive: true });
@@ -358,6 +375,15 @@
 
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
+    if (dateActions.hidePopover && dateActions.matches(":popover-open")) {
+      dateActions.hidePopover();
+      return;
+    }
+    if (dateSelection && !organizerDialog.open && !organizerSearch.open) {
+      event.preventDefault();
+      cancelDateSelection();
+      return;
+    }
     if (calendarEditorModal.classList.contains("is-open")) {
       closeCalendarEditor();
       return;
@@ -1705,6 +1731,8 @@
   }
 
   function renderCalendar() {
+    dateActions.hidePopover?.();
+    renderDateSelection();
     document.querySelectorAll("[data-calendar-scale]").forEach((button) => {
       button.setAttribute("aria-pressed", String(calendarScale === button.dataset.calendarScale));
     });
@@ -1732,9 +1760,22 @@
       const rows = agendaRows(day.key);
       const status = calendarDayStatus({ tasks: rows }, { tasks: Object.fromEntries(rows.map((item) => [item.id, item.done])) });
       button.type = "button";
+      button.dataset.date = day.key;
       button.className = `day-cell is-${status.kind} ${day.key === formatKey(today) ? "is-today" : ""}`;
-      button.classList.toggle("is-selected", day.key === selectedKey);
-      button.setAttribute("aria-pressed", String(day.key === selectedKey));
+      button.classList.toggle("is-selected", !dateSelection && day.key === selectedKey);
+      if (dateSelection?.mode === "compareDay") {
+        button.classList.toggle("is-range-edge", day.key === dateSelection.source || day.key === dateSelection.first);
+      } else if (dateSelection?.first) {
+        const [start, end] = [dateSelection.first, dateSelection.last || dateSelection.first].sort();
+        button.classList.toggle("is-in-range", day.key >= start && day.key <= end);
+        button.classList.toggle("is-range-edge", day.key === start || day.key === end);
+      }
+      button.setAttribute("aria-pressed", String(dateSelection
+        ? button.classList.contains("is-range-edge") : day.key === selectedKey));
+      if (!dateSelection) {
+        button.setAttribute("aria-controls", "calendarDateActions");
+        button.setAttribute("aria-expanded", "false");
+      }
       if (day.key === formatKey(today)) button.setAttribute("aria-current", "date");
       button.setAttribute("aria-label", `${formatDate(day.date)}, ${weekdayNames[day.date.getDay()]}, ${status.label}`);
       button.innerHTML = `
@@ -1747,21 +1788,26 @@
           <span>${day.date.getDate()}</span>
         </span>
       `;
-      button.addEventListener("click", () => openDay(day.key));
+      button.addEventListener("click", (event) => {
+        if (dateSelection) { pickCalendarDate(day.key); return; }
+        openDay(day.key);
+        openDateActions(day.key, { keyboard: event.detail === 0 });
+      });
       button.addEventListener("contextmenu", (event) => {
         event.preventDefault();
-        openDateActions(day.key);
+        if (!dateSelection) openDateActions(day.key, { keyboard: true });
       });
       let longPress;
       button.addEventListener("pointerdown", (event) => {
-        if (event.pointerType === "touch") longPress = setTimeout(() => openDateActions(day.key), 550);
+        if (event.pointerType === "touch" && !dateSelection) longPress = setTimeout(() => openDateActions(day.key), 550);
       });
       for (const event of ["pointerup", "pointercancel", "pointerleave", "touchmove"]) {
         button.addEventListener(event, () => clearTimeout(longPress), { passive: true });
       }
       button.addEventListener("keydown", (event) => {
         if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
-          event.preventDefault(); openDateActions(day.key);
+          event.preventDefault();
+          if (!dateSelection) openDateActions(day.key, { keyboard: true });
         }
       });
       calendarGrid.appendChild(button);
@@ -1827,7 +1873,7 @@
     if (!calendarScales.includes(scale) || calendarScale === scale) return;
     calendarScale = scale;
     calendarScaleInput.value = scale;
-    if (scale === "day" && formatKey(calendarAnchor) !== selectedKey) {
+    if (!dateSelection && scale === "day" && formatKey(calendarAnchor) !== selectedKey) {
       openDay(formatKey(calendarAnchor), { render: false });
     }
     renderCalendar();
@@ -1835,7 +1881,8 @@
   }
 
   function selectCalendarPeriod(date, scale) {
-    openDay(formatKey(date), { render: false });
+    if (dateSelection) calendarAnchor = date;
+    else openDay(formatKey(date), { render: false });
     setCalendarScale(scale);
   }
 
@@ -1848,7 +1895,7 @@
       ? new Date(year, month, date + offset * (calendarScale === "day" ? 1 : 7))
       : new Date(year, month + offset * months[calendarScale], 1);
     if (next.getFullYear() < 1000 || next.getFullYear() > 9999) return;
-    if (calendarScale === "day") openDay(formatKey(next));
+    if (calendarScale === "day" && !dateSelection) openDay(formatKey(next));
     else {
       calendarAnchor = next;
       renderCalendar();
@@ -1865,7 +1912,10 @@
   }
 
   function goToToday() {
-    openDay(formatKey(today));
+    if (dateSelection) {
+      calendarAnchor = today;
+      renderCalendar();
+    } else openDay(formatKey(today));
   }
 
   function handleCalendarTouchStart(event) {
@@ -2434,6 +2484,9 @@
 
   function showOrganizerPage(page) {
     taskActions.hidePopover?.();
+    dateActions.hidePopover?.();
+    if (page !== "calendar") dateSelection = null;
+    if (page !== organizerPage) window.scrollTo(0, 0);
     if (taskModal.classList.contains("is-open")) closeTaskEditor();
     if (organizerPage === "settings" && page !== "settings") settings.close();
     organizerPage = page;
@@ -2457,7 +2510,7 @@
     const nav = handle.closest(".organizer-nav");
     let start = null;
     const width = (value) => {
-      layout.style.setProperty("--rail-width", `${value}px`);
+      appRoot.style.setProperty("--rail-width", `${value}px`);
       handle.setAttribute("aria-valuenow", String(value));
     };
     const finish = (value) => {
@@ -2490,7 +2543,7 @@
   function showOrganizerDialog(title, body) {
     organizerDialog.classList.remove("organizer-editor-screen");
     organizerDialog.innerHTML = `<form method="dialog" class="organizer-dialog-head">
-      <h2>${escapeHtml(title)}</h2><button class="icon-button" aria-label="Закрыть">×</button></form>${body}`;
+      <h2 id="organizerDialogTitle">${escapeHtml(title)}</h2><button class="icon-button crest-dismiss" aria-label="Закрыть" title="Закрыть"></button></form>${body}`;
     if (!organizerDialog.open) organizerDialog.showModal();
   }
 
@@ -2512,13 +2565,13 @@
       const card = document.createElement("article");
       card.className = "organizer-habit-card";
       card.innerHTML = `<button class="habit-open" type="button">${escapeHtml(item.name)}</button>
-        <button class="icon-button habit-info" type="button" aria-label="Настроить привычку ${escapeAttribute(item.name)}">ⓘ</button>`;
+        <button class="icon-button habit-info" type="button" aria-label="Информация о привычке ${escapeAttribute(item.name)}" title="Информация о привычке"></button>`;
       card.querySelector(".habit-open").onclick = () => {
         openedHabitId = item.id;
         habitHistoryDate = formatKey(today);
         renderHabits();
       };
-      card.querySelector(".habit-info").onclick = () => openHabitSettings(item);
+      card.querySelector(".habit-info").onclick = () => openHabitInfo(item);
       cards.appendChild(card);
     }
   }
@@ -2533,7 +2586,7 @@
     const label = calendarPeriod(dayForKey(habitHistoryDate).date, habitHistoryScale).title;
     habitSpace.innerHTML = `<button class="settings-back" data-habits-back>‹ Все привычки</button>
       <header class="organizer-section-head"><h2>${escapeHtml(habit.name)}</h2>
-      <button class="icon-button habit-info" data-habit-settings aria-label="Настроить привычку">ⓘ</button></header>
+      <button class="icon-button habit-info" data-habit-settings aria-label="Информация о привычке" title="Информация о привычке"></button></header>
       <div class="habit-metrics"><span><strong>${history.actual}</strong> выполнений</span>
       <span><strong>${weekTotals.actual}/${weekTotals.target || "—"}</strong> за неделю</span></div>
       <div class="habit-period-head"><strong>${escapeHtml(label)}</strong>
@@ -2545,7 +2598,7 @@
       <div class="habit-history-weekdays" aria-hidden="true">${["Пн","Вт","Ср","Чт","Пт","Сб","Вс"].map((item) => `<span>${item}</span>`).join("")}</div>
       <div class="habit-history-grid"></div>`;
     habitSpace.querySelector("[data-habits-back]").onclick = () => { openedHabitId = null; renderHabits(); };
-    habitSpace.querySelector("[data-habit-settings]").onclick = () => openHabitSettings(habit);
+    habitSpace.querySelector("[data-habit-settings]").onclick = () => openHabitInfo(habit);
     habitSpace.querySelectorAll("[data-habit-scale]").forEach((button) => {
       button.onclick = () => { habitHistoryScale = button.dataset.habitScale; renderHabits(); };
     });
@@ -2617,18 +2670,36 @@
     };
   }
 
+  function openHabitInfo(habit) {
+    const rule = organizer.habitRule(habit, formatKey(today)) || habit.versions.at(-1);
+    const frequency = {
+      daily: "Ежедневно", weekly: `${rule.every} раз в неделю`, monthly: `${rule.every} раз в месяц`,
+      interval: `Интервал: ${rule.every} дн.`,
+      weekdays: (rule.days || []).map((day) => ["Пн","Вт","Ср","Чт","Пт","Сб","Вс"][day]).join(", ")
+    };
+    const measure = { fact: "Да / нет", minutes: `${rule.amount} мин`, count: `${rule.amount} раз` };
+    const mode = { private: "Только привычки", manual: "Вручную", auto: "Автоматически" };
+    const fields = [["Название", habit.name], ["Повторение", frequency[rule.frequency]], ["Измерение", measure[rule.unit]],
+      ["Расписание", mode[rule.mode]]];
+    showOrganizerDialog("Информация о привычке", `<dl class="habit-info-fields">${fields.map(([label, value]) =>
+      `<div><dt>${label}</dt><dd>${escapeHtml(value || "—")}</dd></div>`).join("")}</dl>
+      <button class="primary-button" type="button" data-edit-habit>Редактировать</button>`);
+    organizerDialog.classList.add("organizer-editor-screen");
+    organizerDialog.querySelector("[data-edit-habit]").onclick = () => openHabitSettings(habit);
+  }
+
   function openHabitSettings(habit) {
     const current = formatKey(today);
     const rule = habit ? organizer.habitRule(habit, current) || habit.versions.at(-1) : {};
-    showOrganizerDialog(habit ? "Настроить привычку" : "Новая привычка", `<form class="organizer-form" data-habit-form>
-      <label>Название<input name="title" maxlength="80" required></label>
+    showOrganizerDialog(habit ? "Редактирование привычки" : "Новая привычка", `<form class="organizer-form" data-habit-form>
+      <label>Название<input name="title" maxlength="80" placeholder="Введите название" required></label>
       <label>Повторение<select name="frequency"><option value="daily">Ежедневно</option>
         <option value="weekly">Несколько раз в неделю</option><option value="weekdays">Дни недели</option>
         <option value="monthly">Несколько раз в месяц</option><option value="interval">Каждые N дней</option></select></label>
       <label data-habit-every>Периодичность<input name="every" type="number" min="1" max="366" value="1" required></label>
       <fieldset data-habit-weekdays><legend>Дни недели</legend>${["Пн","Вт","Ср","Чт","Пт","Сб","Вс"]
         .map((label, index) => `<label class="inline-choice"><input type="checkbox" name="weekday" value="${index}">${label}</label>`).join("")}</fieldset>
-      <label>Измерение<select name="unit"><option value="fact">Факт выполнения</option>
+      <label>Измерение<select name="unit"><option value="fact">Да / нет</option>
         <option value="minutes">Продолжительность в минутах</option><option value="count">Количество</option></select></label>
       <label data-habit-amount>Норма<input name="amount" type="number" min="1" max="10000" value="1" required></label>
       <label>Добавление в расписание<select name="mode"><option value="private">Только привычки</option>
@@ -2733,15 +2804,11 @@
     analyticsSpace.querySelectorAll("[data-analytics-period]").forEach((button) => {
       button.onclick = () => {
         const period = button.dataset.analyticsPeriod;
-        if (period === "custom") openRangeDialog("Период аналитики", analyticsStart, analyticsEnd, (start, end) => {
-          analyticsStart = start; analyticsEnd = end; analyticsPeriod = period; renderAnalytics();
-        });
+        if (period === "custom") startDateSelection("range");
         else { analyticsPeriod = period; renderAnalytics(); }
       };
     });
-    analyticsSpace.querySelector("[data-compare]").onclick = () => openRangeDialog("Период для сравнения", compareStart, compareEnd, (start, end) => {
-      compareStart = start; compareEnd = end; renderAnalytics();
-    });
+    analyticsSpace.querySelector("[data-compare]").onclick = () => startDateSelection("compareRange");
     const output = analyticsSpace.querySelector(".analytics-output");
     const keys = analyticsKeys(analyticsPeriod);
     if (!keys.length) { output.textContent = "Нет выбранных дат"; return; }
@@ -2752,17 +2819,17 @@
     const percentage = (n) => Number.isFinite(n) ? `${decimal(n)}%` : "—";
     const relative = comparison && main.kpi !== null && comparison.kpi > 0
       ? (main.kpi - comparison.kpi) / comparison.kpi * 100 : null;
-    const block = (title, first, second = "", kind = "") => `<section class="analytics-block ${kind}"><h3>${title}</h3>
+    const block = (title, first, second = "", kind = "") => `<section class="analytics-block ${kind}"><h3>${title}${kind === "analytics-rest" ? '<img src="assets/figma/analytics-rest.svg" alt="">' : ""}</h3>
       <div class="analytics-comparison ${comparison ? "is-comparing" : ""}"><div>${first}</div>
       ${comparison ? `<div>${second}</div>` : ""}</div></section>`;
     const time = (data) => {
       const total = data.time.reduce((sum, item) => sum + item.minutes, 0);
       const categories = data.time.map(({ type, minutes }) => ({ minutes, name: type ? taskTypeById(type).name : "Прочее",
         color: type ? taskTypeById(type).color : "#ad81aa" }));
-      return donut(categories, total, `${decimal(total / 60)} ч`, "Всего")
-        + `<ul class="analytics-legend">${categories.map(({ color, name, minutes }) =>
+      return `<div class="analytics-time-overview">${donut(categories, total, `${decimal(total / 60)} ч`, "Всего")}
+        <ul class="analytics-legend">${categories.map(({ color, name, minutes }) =>
           `<li><span><i style="--category-color:${color}"></i>${escapeHtml(name)}</span>
-          <strong>${decimal(minutes / 60)} ч</strong><small>${percentage(organizer.ratio(minutes, total))}</small></li>`).join("")}</ul>`;
+          <strong>${decimal(minutes / 60)} ч</strong><small>${percentage(organizer.ratio(minutes, total))}</small></li>`).join("")}</ul></div>`;
     };
     const schedule = (data, dates) => {
       const weekdays = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map((label) => ({ label, done: 0, total: 0 }));
@@ -2775,7 +2842,7 @@
       }
       return `<div class="analytics-metric-line"><strong class="metric">${percentage(data.values[0])}</strong><small>${data.done} из ${data.total} выполнено</small></div>
         <div class="analytics-weekdays">${weekdays.map(({ label, done, total }) =>
-          `<div aria-label="${label}: ${done} из ${total}"><div class="analytics-bar" data-empty="${!total}"><span style="--bar-value:${organizer.ratio(done, total) || 0}%"></span></div><small>${label}</small></div>`).join("")}</div>`;
+          `<div aria-label="${label}: ${total ? `${done} из ${total}` : "нет задач"}" title="${label}: ${total ? `${done} из ${total}` : "нет задач"}"><div class="analytics-bar" data-empty="${!total}"><span style="--bar-value:${organizer.ratio(done, total) || 0}%"></span></div><small>${label}</small></div>`).join("")}</div>`;
     };
     const habits = (data) => data.habits.length ? `<ul>${data.habits.map((habit) =>
       `<li class="analytics-habit"><span>${escapeHtml(habit.name)}</span><strong>${habit.actual}/${habit.target}</strong>
@@ -2788,7 +2855,7 @@
       const showMonth = dates.length <= 31 || restDays.length > 0;
       return `<div class="analytics-rest-overview">${donut([{ minutes: normal, color: "#6186b9" },
         { minutes: data.restDays, color: "#8e97a5" }], data.elapsed, data.restDays, "Дней отдыха")}
-        <ul><li>Обычные дни <strong>${normal}</strong></li><li>Дни отдыха <strong>${data.restDays}</strong></li></ul></div>
+        <ul class="analytics-rest-legend"><li>Обычные дни <strong>${normal}</strong></li><li>Дни отдыха <strong>${data.restDays}</strong></li></ul></div>
         <ul class="analytics-rest-totals"><li>Доля отдыха за период <strong>${percentage(organizer.ratio(data.restDays, data.elapsed))}</strong></li>
         <li>Периодов отдыха <strong>${data.restPeriods}</strong></li></ul>
         ${showMonth ? `<div class="analytics-rest-calendar"><p>${month.title}</p><div>
@@ -2807,10 +2874,10 @@
         : `${formatDate(first)}${first.getFullYear() !== last.getFullYear() ? ` ${first.getFullYear()}` : ""}`}–${formatDate(last)} ${last.getFullYear()}`;
     };
     output.innerHTML = `<div class="analytics-dates"><span>${dateRange(keys)}</span>
-      ${comparison ? `<span>${dateRange(compareKeys)} <button type="button" class="icon-button" data-clear-comparison aria-label="Убрать сравнение">×</button></span>` : ""}</div>
+      ${comparison ? `<span>${dateRange(compareKeys)} <button type="button" class="icon-button crest-dismiss" data-clear-comparison aria-label="Убрать сравнение" title="Убрать сравнение"></button></span>` : ""}</div>
       ${block("Личная эффективность", `<strong class="metric">${percentage(main.kpi)}</strong>
         ${comparison ? ` <span class="kpi-delta" data-direction="${Math.sign(relative || 0)}">${relative === null ? "—" : (relative > 0 ? "+" : "") + percentage(relative)}</span>` : ""}
-        ${performanceChart(main.series)}`, comparison ? `<strong class="metric">${percentage(comparison.kpi)}</strong>${performanceChart(comparison.series, 1)}` : "")}
+        ${performanceChart(main.series, keys)}`, comparison ? `<strong class="metric">${percentage(comparison.kpi)}</strong>${performanceChart(comparison.series, compareKeys, 1)}` : "")}
       ${block("Распределение времени", time(main), comparison ? time(comparison) : "")}
       ${block("Выполнение расписания", schedule(main, keys), comparison ? schedule(comparison, compareKeys) : "")}
       ${block("Общий план привычек", habits(main), comparison ? habits(comparison) : "")}
@@ -2822,7 +2889,7 @@
       chart.onpointermove = (event) => {
         const box = chart.getBoundingClientRect();
         const point = Math.max(0, Math.min(series.length - 1, Math.round((event.clientX - box.left) / box.width * (series.length - 1))));
-        chart.nextElementSibling.textContent = `${dates[point]} · ${percentage(series[point])}`;
+        chart.closest(".analytics-series").nextElementSibling.textContent = `${dates[point]} · ${percentage(series[point])}`;
       };
     });
     const clear = output.querySelector("[data-clear-comparison]");
@@ -2842,77 +2909,167 @@
       <circle cx="60" cy="60" r="52" stroke="var(--line)"/>${arcs}</svg><div><strong>${value}</strong><small>${caption}</small></div></div>`;
   }
 
-  function performanceChart(series, range = 0) {
+  function performanceChart(series, keys, range = 0) {
     if (!series.some(Number.isFinite)) return "<p>Нет данных</p>";
     let previous = null;
     const segments = [];
-    const points = [];
+    const isolated = [];
     series.forEach((value, index) => {
       if (!Number.isFinite(value)) { previous = null; return; }
       const x = series.length === 1 ? 300 : index / (series.length - 1) * 600;
       const y = 110 - value;
       const point = { x, y };
       if (previous) segments.push([previous, point]);
-      points.push(point);
+      else if (!Number.isFinite(series[index + 1])) isolated.push(point);
       previous = point;
     });
-    const text = `<svg class="analytics-chart" data-chart-range="${range}"
+    const marks = [...new Set([0, .25, .5, .75, 1].map((fraction) => Math.round((keys.length - 1) * fraction)))];
+    const text = `<div class="analytics-series"><div class="analytics-axis-y" aria-hidden="true">${[100,75,50,25,0].map((value) => `<span>${value}</span>`).join("")}</div>
+      <div class="analytics-series-panel"><svg class="analytics-chart" data-chart-range="${range}"
       viewBox="0 0 600 120" preserveAspectRatio="none" role="img" aria-label="Динамика личной эффективности">
       <path d="M0 10H600M0 35H600M0 60H600M0 85H600M0 110H600" class="chart-grid-line"/>
       ${segments.map(([a, b]) => `<path pathLength="1" d="M${a.x} ${a.y}L${b.x} ${b.y}" class="chart-performance-line"
         data-direction="${Math.sign(a.y - b.y)}"/>`).join("")}
-      ${points.length <= 31 ? points.map(({ x, y }) => `<circle cx="${x}" cy="${y}" r="2.5"/>`).join("") : ""}</svg>`;
+      ${isolated.map(({ x, y }) => `<circle cx="${x}" cy="${y}" r="3"/>`).join("")}</svg>
+      <div class="analytics-axis-x" aria-hidden="true">${marks.map((index) => {
+        const { date } = dayForKey(keys[index]);
+        return `<span>${date.getDate()} ${monthNames[date.getMonth()].slice(0, 3)}</span>`;
+      }).join("")}</div></div></div>`;
     return text + '<p class="chart-readout" aria-live="polite"></p>';
   }
 
-  function openRangeDialog(title, start, end, onSave) {
-    showOrganizerDialog(title, `<form class="organizer-form" data-range-form>
-      <label>Начало<input type="date" name="start" required></label>
-      <label>Окончание<input type="date" name="end" required></label>
-      <p role="alert" data-range-error hidden>Выбери корректный диапазон до 10 лет.</p>
-      <button class="primary-button">Сохранить</button></form>`);
-    const form = organizerDialog.querySelector("[data-range-form]");
-    form.elements.start.value = start || selectedKey;
-    form.elements.end.value = end || selectedKey;
-    form.onsubmit = (event) => {
-      event.preventDefault();
-      const { start, end } = form.elements;
-      if (!validOrganizerRange(start.value, end.value)) { form.querySelector("[data-range-error]").hidden = false; return; }
-      organizerDialog.close();
-      onSave(start.value, end.value);
-    };
-  }
-
-  function openDateActions(key) {
+  function openDateActions(key, { keyboard = false } = {}) {
     if (organizerDialog.open) return;
     haptic();
     const rest = restFor(key);
-    showOrganizerDialog(formatDate(dayForKey(key).date), `<div class="organizer-form">
-      <button type="button" class="secondary-button" data-date-period>Выбрать период</button>
-      <button type="button" class="secondary-button" data-date-compare>Сравнить даты или периоды</button>
-      <button type="button" class="secondary-button" data-date-rest>${rest ? "Управление отдыхом" : "Запланировать отдых"}</button></div>`);
-    organizerDialog.querySelector("[data-date-period]").onclick = () => openRangeDialog("Период", key, key, (start, end) => {
-      analyticsStart = start; analyticsEnd = end; analyticsPeriod = "custom"; showOrganizerPage("analytics");
+    const restLabel = rest ? "Управление отдыхом" : "Запланировать отдых";
+    const run = (action) => {
+      dateActions.hidePopover?.();
+      if (organizerDialog.open) organizerDialog.close();
+      if (action === "rest" && rest) manageRest(rest);
+      else startDateSelection(action === "compare" ? "compareDay" : action, key);
+    };
+    const anchor = calendarGrid.querySelector(`[data-date="${key}"]`);
+    if (!dateActions.showPopover || !anchor) {
+      showOrganizerDialog(formatDate(dayForKey(key).date), `<div class="organizer-form">
+        <button type="button" class="secondary-button" data-date-action="range">Выбрать период</button>
+        <button type="button" class="secondary-button" data-date-action="compare">Сравнить с другой датой</button>
+        <button type="button" class="secondary-button" data-date-action="rest">${restLabel}</button></div>`);
+      organizerDialog.querySelectorAll("[data-date-action]").forEach((button) => {
+        button.onclick = () => run(button.dataset.dateAction);
+      });
+      return;
+    }
+
+    dateActions.hidePopover();
+    calendarGrid.querySelector('[aria-expanded="true"]')?.setAttribute("aria-expanded", "false");
+    const rect = anchor.getBoundingClientRect();
+    const width = Math.min(270, document.documentElement.clientWidth - 24);
+    const below = rect.bottom + 5;
+    dateActions.style.left = `${Math.max(12, Math.min(rect.left, document.documentElement.clientWidth - width - 12))}px`;
+    dateActions.style.top = `${below + 155 <= window.innerHeight ? below : Math.max(12, rect.top - 154)}px`;
+    dateActions.querySelector("[data-date-action=rest] span").textContent = restLabel;
+    dateActions.querySelectorAll("[data-date-action]").forEach((button) => {
+      button.onclick = () => run(button.dataset.dateAction);
     });
-    organizerDialog.querySelector("[data-date-compare]").onclick = () => openRangeDialog("Период для сравнения", key, key, (start, end) => {
-      analyticsStart = key; analyticsEnd = key; analyticsPeriod = "custom";
-      compareStart = start; compareEnd = end; showOrganizerPage("analytics");
-    });
-    organizerDialog.querySelector("[data-date-rest]").onclick = () => rest ? manageRest(rest) : planRest(key);
+    dateActions.showPopover({ source: anchor });
+    anchor.setAttribute("aria-expanded", "true");
+    if (keyboard) dateActions.querySelector("button").focus({ preventScroll: true });
   }
 
-  function planRest(key) {
-    openRangeDialog("Планирование отдыха", key, key, (start, end) => {
+  const dateSelectionTitles = {
+    range: "Выбор периода", compareDay: "Сравнение дат",
+    compareRange: "Период для сравнения", rest: "Планирование отдыха"
+  };
+
+  function startDateSelection(mode, key = null) {
+    const returnPage = organizerPage;
+    dateSelection = { mode, first: mode === "compareDay" ? null : key, last: null,
+      source: mode === "compareDay" ? key : null, returnPage, calendarAnchor, calendarScale, error: "" };
+    calendarScale = "month";
+    calendarScaleInput.value = calendarScale;
+    if (key) calendarAnchor = dayForKey(key).date;
+    else if (returnPage === "analytics") calendarAnchor = today;
+    showOrganizerPage("calendar");
+    selectionPanel.scrollIntoView({ block: "nearest" });
+    calendarGrid.querySelector(`[data-date="${key || formatKey(today)}"]`)?.focus({ preventScroll: true });
+  }
+
+  function renderDateSelection() {
+    selectionPanel.hidden = !dateSelection;
+    if (!dateSelection) return;
+    const { mode, first, last, source, error } = dateSelection;
+    const label = (key) => {
+      const { date } = dayForKey(key);
+      return `${formatDate(date)} ${date.getFullYear()}`;
+    };
+    const [start, end] = first && last ? [first, last].sort() : [first, last];
+    selectionTitle.textContent = dateSelectionTitles[mode];
+    selectionDates.textContent = error || (mode === "compareDay" ? `${label(source)} · ${first ? label(first) : "Дата сравнения"}`
+      : start ? `${label(start)} — ${end ? label(end) : "Конечная дата"}` : "Начальная дата — конечная дата");
+    selectionDates.classList.toggle("selection-error", Boolean(error));
+    selectionConfirm.disabled = !first || (mode !== "compareDay" && !last);
+    selectionConfirm.textContent = mode === "rest" ? "Запланировать отдых" : "Подтвердить";
+  }
+
+  function pickCalendarDate(key) {
+    if (!dateSelection) return;
+    if (dateSelection.mode === "compareDay" || !dateSelection.first || dateSelection.last) {
+      dateSelection.first = key;
+      dateSelection.last = null;
+    } else {
+      dateSelection.last = key;
+    }
+    dateSelection.error = "";
+    renderCalendar();
+    calendarGrid.querySelector(`[data-date="${key}"]`)?.focus({ preventScroll: true });
+  }
+
+  function cancelDateSelection() {
+    if (!dateSelection) return;
+    const selection = dateSelection;
+    dateSelection = null;
+    calendarAnchor = selection.calendarAnchor;
+    calendarScale = selection.calendarScale;
+    calendarScaleInput.value = calendarScale;
+    showOrganizerPage(selection.returnPage);
+    if (selection.returnPage === "calendar") {
+      const key = selection.source || selection.first || selectedKey;
+      calendarGrid.querySelector(`[data-date="${key}"]`)?.focus({ preventScroll: true });
+    }
+  }
+
+  function confirmDateSelection() {
+    if (!dateSelection || selectionConfirm.disabled) return;
+    const { mode, first, last, source } = dateSelection;
+    const [start, end] = [first, last || first].sort();
+    if (!validOrganizerRange(start, end) || (mode === "compareDay" && first === source)) {
+      dateSelection.error = mode === "compareDay" ? "Выбери другую дату." : "Период не может быть больше 10 лет.";
+      renderDateSelection();
+      return;
+    }
+    if (mode === "rest") {
       if (Object.values(state.restV2).some((item) => !item.cancelled && item.start <= end && start <= item.end)) {
-        showOrganizerDialog("Период пересекается с другим отдыхом", "");
+        dateSelection.error = "Период пересекается с другим отдыхом.";
+        renderDateSelection();
         return;
       }
       const id = crypto.randomUUID();
       state.restV2[id] = { id, start, end, updatedAt: new Date().toISOString() };
+      dateSelection = null;
       saveState(); openDay(start); renderStats();
-    });
-    organizerDialog.querySelector("[data-range-form] .primary-button").textContent = "Запланировать отдых";
-    organizerDialog.classList.add("organizer-editor-screen");
+      return;
+    }
+    if (mode === "range") {
+      analyticsStart = start; analyticsEnd = end; analyticsPeriod = "custom";
+      compareStart = ""; compareEnd = "";
+    } else {
+      if (mode === "compareDay") {
+        analyticsStart = source; analyticsEnd = source; analyticsPeriod = "custom";
+      }
+      compareStart = start; compareEnd = end;
+    }
+    showOrganizerPage("analytics");
   }
 
   function manageRest(rest) {
@@ -2925,9 +3082,10 @@
   }
 
   function openOrganizerSearch() {
-    organizerSearch.innerHTML = `<form method="dialog" class="organizer-dialog-head"><h2>Поиск</h2>
-      <button class="icon-button" aria-label="Закрыть">×</button></form>
-      <input class="organizer-search-input" type="search" aria-label="Поиск" placeholder="Поиск" autofocus>
+    organizerSearch.innerHTML = `<form method="dialog" class="organizer-dialog-head"><h2 id="organizerSearchTitle">Поиск</h2>
+      <button class="icon-button crest-dismiss" aria-label="Закрыть" title="Закрыть"></button></form>
+      <div class="organizer-search-field"><input class="organizer-search-input" type="search" aria-label="Поиск" placeholder="Поиск" autofocus>
+      <button class="icon-button crest-dismiss" type="button" data-clear-search aria-label="Очистить поиск" title="Очистить поиск" hidden></button></div>
       <div class="organizer-search-filters" role="group" aria-label="Тип результатов">
         <button type="button" class="secondary-button compact-button" data-search-kind="all" aria-pressed="true">Все</button>
         <button type="button" class="secondary-button compact-button" data-search-kind="tasks" aria-pressed="false">Дела</button>
@@ -2936,9 +3094,12 @@
       <div class="organizer-search-results"></div>`;
     organizerSearch.showModal();
     const input = organizerSearch.querySelector("input");
+    const clear = organizerSearch.querySelector("[data-clear-search]");
+    clear.onclick = () => { input.value = ""; render(); input.focus(); };
     let kind = "all";
     const render = () => {
       const query = input.value.trim().toLocaleLowerCase("ru");
+      clear.hidden = !input.value;
       const results = organizerSearch.querySelector(".organizer-search-results");
       results.replaceChildren();
       if (!query) return;
@@ -2961,7 +3122,11 @@
           const type = taskTypeById(task.type).name;
           if (matches(`${task.title} ${task.meta || ""} ${type}`)) {
             const day = dayForKey(key).date;
-            add(task.title, `Дело · ${formatDate(day)} ${day.getFullYear()}`, () => { openDay(key); showOrganizerPage("calendar"); });
+            add(task.title, `Дело · ${formatDate(day)} ${day.getFullYear()}`, () => {
+              dateSelection = null;
+              openDay(key);
+              showOrganizerPage("calendar");
+            });
           }
           if (results.childElementCount >= 100) break;
         }
@@ -3290,8 +3455,9 @@
     if (!taskActions.showPopover) { openTaskEditor(taskId, calendarId); return; }
     taskActions.hidePopover();
     const rect = anchor.getBoundingClientRect();
-    const menuWidth = Math.min(234, window.innerWidth - 24);
-    taskActions.style.left = `${Math.max(12, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 12))}px`;
+    const menuWidth = Math.min(234, document.documentElement.clientWidth - 24);
+    const left = window.matchMedia("(min-width: 761px)").matches ? rect.left + 116 : rect.right - menuWidth;
+    taskActions.style.left = `${Math.max(12, Math.min(left, document.documentElement.clientWidth - menuWidth - 12))}px`;
     taskActions.style.top = `${Math.max(12, Math.min(rect.bottom, window.innerHeight - 166))}px`;
     taskActions.querySelectorAll("button").forEach((button) => {
       button.onclick = () => {
@@ -3324,11 +3490,14 @@
     taskStartInput.value = start;
     taskEndInput.value = end;
     taskChallengeInput.checked = Boolean(task.challenge);
+    updateTaskChallengeNote();
     renderTaskTypeOptions(task.type || defaultTaskTypeForCalendar());
     newTaskTypeEditor.hidden = true;
     saveTaskButton.textContent = moving ? "Перенести" : "Сохранить";
     deleteTaskButton.hidden = moving;
     taskModal.classList.toggle("is-moving", moving);
+    document.querySelector("#taskTitleLabel").textContent = moving ? "Задача" : "Название";
+    document.querySelector("#taskDateLabel").textContent = moving ? "Новая дата" : "Дата";
     taskTitleInput.readOnly = moving;
     showTaskEditor();
   }
@@ -3343,6 +3512,7 @@
     taskStartInput.value = "";
     taskEndInput.value = "";
     taskChallengeInput.checked = false;
+    updateTaskChallengeNote();
     renderTaskTypeOptions(defaultTaskTypeForCalendar());
     newTaskTypeEditor.hidden = true;
     newTaskTypeName.value = "";
@@ -3370,6 +3540,8 @@
     taskModal.inert = true;
     taskModal.classList.remove("is-moving");
     taskTitleInput.readOnly = false;
+    document.querySelector("#taskTitleLabel").textContent = "Название";
+    document.querySelector("#taskDateLabel").textContent = "Дата";
     taskModal.setAttribute("aria-hidden", "true");
     editingTaskId = null;
     if (!activeModal && !calendarEditorModal.classList.contains("is-open")) {
@@ -3381,6 +3553,10 @@
     taskDateError.hidden = true;
     taskConflict.hidden = true;
     useSuggestedTime.onclick = null;
+  }
+
+  function updateTaskChallengeNote() {
+    taskChallengeNote.hidden = !taskChallengeInput.checked;
   }
 
   function saveTaskFromEditor({ allowConflict = false } = {}) {
@@ -4539,7 +4715,7 @@
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("sw.js?v=2.0-dev.10").then((registration) => registration.update()).catch(() => {});
+      navigator.serviceWorker.register("sw.js?v=2.0-dev.12").then((registration) => registration.update()).catch(() => {});
     });
   }
 })();
