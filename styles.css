@@ -2930,9 +2930,13 @@ html[data-theme="dark"] {
 .analytics-block .metric { font-size: 1.4rem; }
 .analytics-block ul { list-style: none; padding: 0; margin: 0; }
 .analytics-block li { display: flex; justify-content: space-between; gap: 7px; padding: 3px 0; overflow-wrap: anywhere; }
-.analytics-chart { width: 100%; max-height: 140px; fill: var(--green); touch-action: pan-y; }
+.analytics-chart { --chart-color: var(--muted); width: 100%; max-height: 140px; fill: var(--chart-color); touch-action: pan-y; }
+.analytics-chart[data-direction="1"] { --chart-color: var(--green); }
+.analytics-chart[data-direction="-1"] { --chart-color: var(--coral); }
 .chart-grid-line { stroke: var(--line); }
-.chart-performance-line { fill: none; stroke: var(--green); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.chart-performance-line { fill: none; stroke: var(--chart-color); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.analytics-time-bar { display: flex; height: 7px; border-radius: 6px; overflow: hidden; margin: 8px 0; }
+.analytics-rest-meter { width: 100%; margin: 5px 0; }
 .chart-readout { min-height: 1.2em; color: var(--muted); }
 .kpi-delta[data-direction="1"] { color: var(--green); }
 .kpi-delta[data-direction="-1"] { color: var(--coral); }

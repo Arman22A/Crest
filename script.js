@@ -2729,12 +2729,18 @@
     const block = (title, first, second = "") => `<section class="analytics-block"><h3>${title}</h3>
       <div class="analytics-comparison ${comparison ? "is-comparing" : ""}"><div>${first}</div>
       ${comparison ? `<div>${second}</div>` : ""}</div></section>`;
-    const time = (data) => `<ul>${data.time.map(({ type, minutes }) =>
-      `<li>${escapeHtml(type ? taskTypeById(type).name : "Прочее")} <strong>${decimal(minutes / 60)} ч</strong></li>`).join("")}</ul>`;
+    const time = (data) => {
+      const total = data.time.reduce((sum, item) => sum + item.minutes, 0);
+      return `<div class="analytics-time-bar" aria-hidden="true">${data.time.filter((item) => item.minutes)
+        .map(({ type, minutes }) => `<span style="flex-grow:${minutes};background:${type ? taskTypeById(type).color : "var(--line)"}"></span>`).join("")}</div>
+        <ul>${data.time.map(({ type, minutes }) => `<li>${escapeHtml(type ? taskTypeById(type).name : "Прочее")}
+          <strong>${decimal(minutes / 60)} ч · ${percentage(total ? 100 * minutes / total : null)}</strong></li>`).join("")}</ul>`;
+    };
     const schedule = (data) => `<strong class="metric">${percentage(data.values[0])}</strong><p>${data.done} из ${data.total} выполнено</p>`;
     const habits = (data) => data.habits.length ? `<ul>${data.habits.map((habit) =>
       `<li>${escapeHtml(habit.name)} <strong>${habit.actual}/${habit.target}</strong></li>`).join("")}</ul>` : "<p>Нет данных</p>";
-    const rest = (data) => `<ul><li>Дни отдыха <strong>${data.restDays}</strong></li>
+    const rest = (data) => `<meter class="analytics-rest-meter" min="0" max="${Math.max(1, data.elapsed)}" value="${data.restDays}" aria-label="Дни отдыха"></meter>
+      <ul><li>Дни отдыха <strong>${data.restDays}</strong></li>
       <li>Обычные дни <strong>${data.elapsed - data.restDays}</strong></li>
       <li>Доля отдыха <strong>${percentage(organizer.ratio(data.restDays, data.elapsed))}</strong></li>
       <li>Периодов отдыха <strong>${data.restPeriods}</strong></li></ul>`;
@@ -2742,12 +2748,13 @@
       ${comparison ? `<span>${compareStart} — ${compareEnd} <button type="button" class="icon-button" data-clear-comparison aria-label="Убрать сравнение">×</button></span>` : ""}</div>
       ${block("Личная эффективность", `<strong class="metric">${percentage(main.kpi)}</strong>
         ${comparison ? ` <span class="kpi-delta" data-direction="${Math.sign(relative || 0)}">${relative === null ? "—" : (relative > 0 ? "+" : "") + percentage(relative)}</span>` : ""}
-        ${performanceChart(main.series)}`, comparison ? `<strong class="metric">${percentage(comparison.kpi)}</strong>${performanceChart(comparison.series)}` : "")}
+        ${performanceChart(main.series)}`, comparison ? `<strong class="metric">${percentage(comparison.kpi)}</strong>${performanceChart(comparison.series, 1)}` : "")}
       ${block("Распределение времени", time(main), comparison ? time(comparison) : "")}
       ${block("Выполнение расписания", schedule(main), comparison ? schedule(comparison) : "")}
       ${block("Общий план привычек", habits(main), comparison ? habits(comparison) : "")}
       ${block("Отдых", rest(main), comparison ? rest(comparison) : "")}`;
-    output.querySelectorAll(".analytics-chart").forEach((chart, index) => {
+    output.querySelectorAll("[data-chart-range]").forEach((chart) => {
+      const index = Number(chart.dataset.chartRange);
       const series = index === 0 ? main.series : comparison.series;
       const dates = index === 0 ? keys : organizer.periodKeys(compareStart, compareEnd);
       chart.onpointermove = (event) => {
@@ -2760,7 +2767,7 @@
     if (clear) clear.onclick = () => { compareStart = ""; compareEnd = ""; renderAnalytics(); };
   }
 
-  function performanceChart(series) {
+  function performanceChart(series, range = 0) {
     if (!series.some(Number.isFinite)) return "<p>Нет данных</p>";
     let path = "";
     let previous = false;
@@ -2773,7 +2780,9 @@
       points.push({ x, y });
       previous = true;
     });
-    const text = `<svg class="analytics-chart" viewBox="0 0 600 120" role="img" aria-label="Динамика личной эффективности">
+    const direction = Math.sign(points.at(-1).y === points[0].y ? 0 : points[0].y - points.at(-1).y);
+    const text = `<svg class="analytics-chart" data-chart-range="${range}" data-direction="${direction}"
+      viewBox="0 0 600 120" role="img" aria-label="Динамика личной эффективности">
       <path d="M0 10H600M0 60H600M0 110H600" class="chart-grid-line"/>
       <path pathLength="1" d="${path}" class="chart-performance-line"/>
       ${points.length <= 31 ? points.map(({ x, y }) => `<circle cx="${x}" cy="${y}" r="2.5"/>`).join("") : ""}</svg>`;
@@ -3225,6 +3234,17 @@
       return Object.entries(node).every(([key, value]) => !blocked.test(key) && check(value, depth + 1));
     };
     if (!check(payload)) return false;
+    const records = (value) => value === undefined || (value && typeof value === "object" && !Array.isArray(value));
+    if (!["habitsV2", "habitMarksV2", "restV2"].every((key) => records(payload[key]))) return false;
+    if (!Object.entries(payload.habitsV2 || {}).every(([id, habit]) =>
+      habit && habit.id === id && typeof habit.name === "string" && Array.isArray(habit.versions) && habit.versions.length &&
+      habit.versions.every((rule) => rule && isDateKey(rule.from) && Array.isArray(rule.days) &&
+        rule.days.every((day) => Number.isInteger(day) && day >= 0 && day <= 6) &&
+        Number.isInteger(rule.every) && rule.every > 0 && Number.isInteger(rule.amount) && rule.amount > 0))) return false;
+    if (!Object.entries(payload.habitMarksV2 || {}).every(([id, mark]) => mark && isDateKey(mark.date) &&
+      id === `${mark.habitId}:${mark.date}` && Number.isInteger(mark.value) && mark.value >= 0 && mark.value <= 10000)) return false;
+    if (!Object.entries(payload.restV2 || {}).every(([id, rest]) =>
+      rest && rest.id === id && validOrganizerRange(rest.start, rest.end))) return false;
     return Object.values(payload.calendarData).every((store) => store && typeof store === "object"
       && Object.entries(store.dayPlans || {}).every(([key, plan]) => isDateKey(key) && Array.isArray(plan?.tasks)
         && plan.tasks.every((task) => typeof task?.id === "string" && typeof task.title === "string"))
@@ -4487,7 +4507,7 @@
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("sw.js?v=2.0-dev.6").then((registration) => registration.update()).catch(() => {});
+      navigator.serviceWorker.register("sw.js?v=2.0-dev.7").then((registration) => registration.update()).catch(() => {});
     });
   }
 })();
