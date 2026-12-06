@@ -43,7 +43,7 @@ test("function authentication modes stay split", () => {
   assert.match(read("supabase/functions/crest-user-api/index.ts"), /auth: "user"/);
   assert.match(read("supabase/functions/crest-cron-dispatch/index.ts"), /cron_secret_hash/);
   assert.match(read("supabase/functions/crest-user-api/index.ts"), /await requireOwner\(context\.supabase\)/);
-  assert.match(read("supabase/functions/crest-api/index.ts"), /Deno\.serve/);
+  assert.match(read("supabase/functions/crest-api/index.ts"), /export default \{ fetch:/);
   assert.doesNotMatch(read("supabase/functions/_shared/http.ts"), /x-cron-secret/i);
 });
 

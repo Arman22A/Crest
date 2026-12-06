@@ -63,7 +63,8 @@ const staleUser = await userApi({ action: "push", baseRevision: 1, payload: { ca
 assert.equal(staleUser.status, 409);
 assert.equal(staleUser.data.payload.theme, "system");
 const legacyUser = (body) => request("/functions/v1/crest-api", { token, body });
-assert.equal((await legacyUser({ action: "push", baseRevision: 1, payload: { calendarData: {} } })).status, 409);
+const staleLegacy = await legacyUser({ action: "push", baseRevision: 1, payload: { calendarData: {} } });
+assert.equal(staleLegacy.status, 409, `legacy revision check: ${staleLegacy.data?.code || "no error code"}`);
 assert.equal((await legacyUser({ action: "push", baseRevision: 2, payload: { unknownField: true } })).status, 400);
 const migrateLegacy = (baseRevision) => legacyUser({ action: "push", baseRevision, legacyCode, payload: { calendarData: {} } });
 assert.equal((await migrateLegacy(1)).data.code, "REVISION_CONFLICT");

@@ -10,7 +10,7 @@ const supabase = createClient(supabaseUrl, serviceRoleKey, {
 
 const appUrl = "https://arman22a.github.io/Crest/index.html";
 
-Deno.serve(async (request) => {
+export default { fetch: async (request: Request) => {
   const corsHeaders = cors(request);
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405, corsHeaders);
@@ -39,7 +39,7 @@ Deno.serve(async (request) => {
     console.error("Crest legacy gateway request failed");
     return json({ error: "Crest cloud request failed", code: "SERVER_ERROR" }, 500, corsHeaders);
   }
-});
+} };
 
 async function pullProgress(userId: string, headers: HeadersInit) {
   const row = await progressRow(userId);
