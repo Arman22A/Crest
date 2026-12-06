@@ -1,19 +1,17 @@
-const cacheName = "crest-v2.0-dev.4";
+const cacheName = "crest-v2.0-dev.5";
 const vapidPublicKey = "BA1j44cNJV6QoirknYZOiFPQaLiygwxyVmRbaFCcIm3V5lFmTeM-S1SgctoZXNNR5makhB7ip44OcXjDXNMeRQc";
 const assets = [
   "./",
   "./index.html",
-  "./styles.css?v=2.0-dev.4",
+  "./styles.css?v=2.0-dev.5",
   "./vendor/supabase-2.110.3.js?v=30",
-  "./organizer.js?v=2.0-dev.4",
-  "./script.js?v=2.0-dev.4",
+  "./organizer.js?v=2.0-dev.5",
+  "./script.js?v=2.0-dev.5",
   "./manifest.webmanifest?v=30",
   "./icon.ico?v=30",
   "./icon-192.png",
   "./icon-512.png",
-  "./apple-touch-icon.png?v=30",
-  "./knight-hall-desktop.webp",
-  "./knight-hall-mobile.webp"
+  "./apple-touch-icon.png?v=30"
 ];
 
 self.addEventListener("install", (event) => {

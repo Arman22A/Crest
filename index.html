@@ -11,7 +11,7 @@
     <link rel="icon" href="icon.ico?v=30" sizes="any">
     <link rel="apple-touch-icon" href="apple-touch-icon.png?v=30">
     <link rel="manifest" href="manifest.webmanifest?v=30">
-    <link rel="stylesheet" href="styles.css?v=2.0-dev.4">
+    <link rel="stylesheet" href="styles.css?v=2.0-dev.5">
   </head>
   <body>
     <div class="auth-screen" id="authScreen" aria-live="polite">
@@ -66,10 +66,6 @@
           </svg>
           <h1>Crest</h1>
         </div>
-        <div class="workspace-switcher legacy-workspaces" hidden>
-          <button class="workspace-switch is-active" id="planningSpaceButton" type="button" role="tab" aria-selected="true">Планирование</button>
-          <button class="workspace-switch" id="contentSpaceButton" type="button" role="tab" aria-selected="false">Контент</button>
-        </div>
         <div class="header-actions">
         <button class="icon-button" id="openOrganizerSearch" type="button" aria-label="Поиск" title="Поиск"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4 4"/></svg></button>
         <div id="headerStreak"></div>
@@ -105,7 +101,6 @@
         </nav>
 
         <section class="calendar-panel" aria-label="Календарь">
-          <span class="knight-diamond knight-diamond-top" aria-hidden="true"><i></i></span>
           <div class="calendar-context">
             <div class="active-calendar-heading">
               <span class="active-calendar-icon" id="activeCalendarIcon" aria-hidden="true"></span>
@@ -164,7 +159,6 @@
           </div>
           <div id="scheduleSlot"></div>
           </div>
-          <span class="knight-diamond knight-diamond-bottom" aria-hidden="true"><i></i></span>
         </section>
       </div>
       <section id="habitSpace" class="organizer-page" hidden></section>
@@ -172,124 +166,6 @@
       </div>
       </div>
 
-      <section class="content-space" id="contentSpace" aria-label="Контент-студия" hidden>
-        <aside class="content-sidebar" aria-label="Разделы контент-студии">
-          <p class="content-sidebar-label">КОНТЕНТ</p>
-          <nav class="content-navigation">
-            <button class="content-nav-button is-active" type="button" data-content-view="work">В работе</button>
-            <button class="content-nav-button" type="button" data-content-view="ideas">Все идеи</button>
-            <button class="content-nav-button" type="button" data-content-view="plan">Контент-план</button>
-            <button class="content-nav-button" type="button" data-content-view="analytics">Аналитика</button>
-            <button class="content-nav-button" type="button" data-content-view="templates">Шаблоны</button>
-            <button class="content-nav-button content-settings-link" type="button" data-content-view="settings">Настройки пространства</button>
-          </nav>
-        </aside>
-
-        <div class="content-main">
-          <section class="content-page is-active" data-content-page="work">
-            <header class="content-page-header">
-              <div>
-                <p class="content-kicker">КОНТЕНТ-СТУДИЯ</p>
-                <h2 id="contentWorkspaceTitle">Контент</h2>
-                <p>От идеи до публикации — отдельно от календаря.</p>
-              </div>
-              <div class="content-header-actions">
-                <button class="content-secondary-button" id="contentSearchButton" type="button" aria-label="Открыть поиск">Поиск</button>
-                <button class="content-primary-button" id="addContentButton" type="button">+ Новая идея</button>
-              </div>
-            </header>
-            <div class="content-search-bar" id="contentSearchBar" hidden>
-              <input id="contentWorkSearch" type="search" autocomplete="off" placeholder="Поиск по названию, хуку или платформе">
-            </div>
-            <div class="content-metrics" id="contentWorkMetrics"></div>
-            <div class="content-stage-tabs" id="contentStageTabs" aria-label="Этап производства"></div>
-            <div class="content-kanban" id="contentKanban"></div>
-          </section>
-
-          <section class="content-page" data-content-page="ideas" hidden>
-            <header class="content-page-header">
-              <div><p class="content-kicker">БИБЛИОТЕКА</p><h2>Все идеи</h2><p>Единая база роликов на любом этапе.</p></div>
-              <button class="content-primary-button" id="addIdeaButton" type="button">+ Новая идея</button>
-            </header>
-            <div class="content-toolbar">
-              <input id="contentIdeasSearch" type="search" autocomplete="off" placeholder="Найти идею">
-              <select id="contentStatusFilter" aria-label="Фильтр по этапу"></select>
-              <select id="contentPlatformFilter" aria-label="Фильтр по платформе"></select>
-            </div>
-            <div class="content-ideas-list" id="contentIdeasList"></div>
-          </section>
-
-          <section class="content-page" data-content-page="plan" hidden>
-            <header class="content-page-header">
-              <div><p class="content-kicker">ПУБЛИКАЦИИ</p><h2>Контент-план</h2><p>План выхода роликов, не связанный с календарём задач.</p></div>
-              <button class="content-primary-button" id="addPlannedContentButton" type="button">+ Запланировать</button>
-            </header>
-            <div class="content-plan-summary" id="contentPlanSummary"></div>
-            <div class="content-plan-list" id="contentPlanList"></div>
-          </section>
-
-          <section class="content-page" data-content-page="analytics" hidden>
-            <header class="content-page-header">
-              <div><p class="content-kicker">РЕЗУЛЬТАТЫ</p><h2>Аналитика контента</h2><p>Цифры, которые помогают решить, что снимать дальше.</p></div>
-              <select class="content-period-select" id="contentAnalyticsPeriod" aria-label="Период аналитики">
-                <option value="30">Последние 30 дней</option>
-                <option value="90">Последние 90 дней</option>
-                <option value="all">За всё время</option>
-              </select>
-            </header>
-            <div class="content-metrics analytics-metrics" id="contentAnalyticsMetrics"></div>
-            <div class="content-analytics-grid">
-              <section class="content-analytics-panel">
-                <div class="content-panel-heading"><h3>Просмотры роликов</h3><span>По публикациям</span></div>
-                <div class="content-chart" id="contentAnalyticsChart"></div>
-              </section>
-              <section class="content-analytics-panel content-insights-panel">
-                <div class="content-panel-heading"><h3>Что работает</h3><span>Автоматические выводы</span></div>
-                <div class="content-insights" id="contentInsights"></div>
-              </section>
-            </div>
-            <section class="content-analytics-panel content-top-panel">
-              <div class="content-panel-heading"><h3>Лучшие ролики</h3><span>Нажми, чтобы открыть</span></div>
-              <div class="content-top-list" id="contentTopList"></div>
-            </section>
-          </section>
-
-          <section class="content-page" data-content-page="templates" hidden>
-            <header class="content-page-header">
-              <div><p class="content-kicker">ЗАГОТОВКИ</p><h2>Шаблоны</h2><p>Повторяемые структуры, чтобы быстрее начать ролик.</p></div>
-              <button class="content-primary-button" id="addContentTemplateButton" type="button">+ Новый шаблон</button>
-            </header>
-            <div class="content-template-list" id="contentTemplateList"></div>
-          </section>
-
-          <section class="content-page" data-content-page="settings" hidden>
-            <header class="content-page-header">
-              <div><p class="content-kicker">ПРОСТРАНСТВО</p><h2>Настройки контента</h2><p>Названия и категории, которые нужны именно тебе.</p></div>
-            </header>
-            <div class="content-settings-grid">
-              <section class="content-settings-section">
-                <h3>Название пространства</h3>
-                <div class="content-inline-form"><input id="contentSpaceNameInput" type="text" maxlength="32" autocomplete="off"><button class="content-primary-button" id="saveContentSpaceName" type="button">Сохранить</button></div>
-              </section>
-              <section class="content-settings-section">
-                <h3>Платформы</h3>
-                <div class="content-token-list" id="contentPlatformSettings"></div>
-                <div class="content-inline-form"><input id="newContentPlatform" type="text" maxlength="20" autocomplete="off" placeholder="Новая платформа"><button class="content-secondary-button" id="addContentPlatform" type="button">Добавить</button></div>
-              </section>
-              <section class="content-settings-section">
-                <h3>Рубрики</h3>
-                <div class="content-token-list" id="contentPillarSettings"></div>
-                <div class="content-inline-form"><input id="newContentPillar" type="text" maxlength="24" autocomplete="off" placeholder="Новая рубрика"><button class="content-secondary-button" id="addContentPillar" type="button">Добавить</button></div>
-              </section>
-              <section class="content-settings-section content-danger-zone">
-                <h3>Данные пространства</h3>
-                <p>Удалит только идеи, шаблоны и аналитику контента. Календари не изменятся.</p>
-                <button class="content-danger-button" id="resetContentSpace" type="button">Очистить контент-пространство</button>
-              </section>
-            </div>
-          </section>
-        </div>
-      </section>
     </main>
     <dialog class="organizer-dialog" id="organizerDialog"></dialog>
     <dialog class="organizer-dialog organizer-search" id="organizerSearch"></dialog>
@@ -661,123 +537,10 @@
       </section>
     </div>
 
-    <div class="content-editor-modal" id="contentEditorModal" aria-hidden="true">
-      <button class="content-modal-backdrop" id="contentEditorBackdrop" type="button" aria-label="Закрыть редактор ролика"></button>
-      <section class="content-editor-panel" role="dialog" aria-modal="true" aria-labelledby="contentEditorTitle">
-        <header class="content-editor-header">
-          <div><p class="content-kicker">КОНТЕНТ</p><h2 id="contentEditorTitle">Новая идея</h2></div>
-          <button class="content-close-button" id="closeContentEditor" type="button" aria-label="Закрыть" title="Закрыть">×</button>
-        </header>
-        <div class="content-editor-form">
-          <section class="content-editor-section content-editor-section-primary">
-            <header class="content-editor-section-header">
-              <span class="content-section-number">01</span>
-              <h3>Основа идеи</h3>
-              <span class="content-section-note">Обязательно</span>
-            </header>
-            <label class="content-field"><span>Название ролика</span><input id="contentTitleInput" type="text" maxlength="100" autocomplete="off" placeholder="О чём будет ролик"></label>
-          </section>
-
-          <section class="content-editor-section">
-            <header class="content-editor-section-header">
-              <span class="content-section-number">02</span>
-              <h3>Параметры</h3>
-            </header>
-            <div class="content-choice-field content-choice-field-wide">
-              <span class="content-choice-label">Этап работы</span>
-              <select class="content-choice-source" id="contentStageInput" aria-label="Этап работы" aria-hidden="true" tabindex="-1"></select>
-              <div class="content-stage-options" id="contentStageOptions" role="radiogroup" aria-label="Этап работы"></div>
-            </div>
-            <div class="content-choice-grid">
-              <div class="content-choice-field">
-                <span class="content-choice-label">Платформа</span>
-                <select class="content-choice-source" id="contentPlatformInput" aria-label="Платформа" aria-hidden="true" tabindex="-1"></select>
-                <div class="content-chip-options" id="contentPlatformOptions" role="radiogroup" aria-label="Платформа"></div>
-              </div>
-              <div class="content-choice-field">
-                <span class="content-choice-label">Формат</span>
-                <select class="content-choice-source" id="contentFormatInput" aria-label="Формат" aria-hidden="true" tabindex="-1"><option>Reels</option><option>TikTok</option><option>Shorts</option><option>Видео</option><option>Карусель</option><option>Пост</option></select>
-                <div class="content-chip-options" id="contentFormatOptions" role="radiogroup" aria-label="Формат"></div>
-              </div>
-            </div>
-            <div class="content-choice-field content-choice-field-wide">
-              <span class="content-choice-label">Рубрика</span>
-              <select class="content-choice-source" id="contentPillarInput" aria-label="Рубрика" aria-hidden="true" tabindex="-1"></select>
-              <div class="content-chip-options" id="contentPillarOptions" role="radiogroup" aria-label="Рубрика"></div>
-            </div>
-          </section>
-
-          <section class="content-editor-section">
-            <header class="content-editor-section-header">
-              <span class="content-section-number">03</span>
-              <h3>Содержание</h3>
-            </header>
-            <div class="content-editor-section-grid">
-              <label class="content-field content-field-wide"><span>Хук</span><textarea id="contentHookInput" rows="2" placeholder="Первая фраза или кадр"></textarea></label>
-              <label class="content-field content-field-wide"><span>Сценарий и заметки</span><textarea id="contentScriptInput" rows="5" placeholder="Ключевые мысли, кадры, структура"></textarea></label>
-              <label class="content-field content-field-wide"><span>Следующий шаг</span><input id="contentNextActionInput" type="text" maxlength="140" autocomplete="off" placeholder="Одно конкретное действие"></label>
-            </div>
-          </section>
-
-          <section class="content-editor-section">
-            <header class="content-editor-section-header">
-              <span class="content-section-number">04</span>
-              <h3>Публикация</h3>
-            </header>
-            <div class="content-editor-section-grid content-publish-fields">
-              <label class="content-field"><span>Дата</span><input id="contentPublishDateInput" type="date"></label>
-              <label class="content-field"><span>Время</span><input id="contentPublishTimeInput" type="time"></label>
-            </div>
-          </section>
-
-          <details class="content-editor-results" id="contentResultsSection">
-            <summary>
-              <span class="content-section-number">05</span>
-              <span><strong>Результаты ролика</strong><small>После публикации</small></span>
-              <span class="content-results-chevron" aria-hidden="true">⌄</span>
-            </summary>
-            <div class="content-metric-fields">
-              <label class="content-field"><span>Просмотры</span><input id="contentViewsInput" type="number" min="0" inputmode="numeric"></label>
-              <label class="content-field"><span>Охват</span><input id="contentReachInput" type="number" min="0" inputmode="numeric"></label>
-              <label class="content-field"><span>Лайки</span><input id="contentLikesInput" type="number" min="0" inputmode="numeric"></label>
-              <label class="content-field"><span>Комментарии</span><input id="contentCommentsInput" type="number" min="0" inputmode="numeric"></label>
-              <label class="content-field"><span>Репосты</span><input id="contentSharesInput" type="number" min="0" inputmode="numeric"></label>
-              <label class="content-field"><span>Сохранения</span><input id="contentSavesInput" type="number" min="0" inputmode="numeric"></label>
-              <label class="content-field"><span>Средний досмотр, %</span><input id="contentRetentionInput" type="number" min="0" max="100" inputmode="decimal"></label>
-            </div>
-          </details>
-        </div>
-        <footer class="content-editor-actions">
-          <button class="content-danger-button" id="deleteContentItem" type="button" hidden>Удалить ролик</button>
-          <button class="content-primary-button" id="saveContentItem" type="button">Сохранить идею</button>
-        </footer>
-      </section>
-    </div>
-
-    <div class="content-editor-modal" id="contentTemplateModal" aria-hidden="true">
-      <button class="content-modal-backdrop" id="contentTemplateBackdrop" type="button" aria-label="Закрыть редактор шаблона"></button>
-      <section class="content-editor-panel content-template-panel" role="dialog" aria-modal="true" aria-labelledby="contentTemplateEditorTitle">
-        <header class="content-editor-header">
-          <div><p class="content-kicker">ШАБЛОН</p><h2 id="contentTemplateEditorTitle">Новый шаблон</h2></div>
-          <button class="content-close-button" id="closeContentTemplate" type="button" aria-label="Закрыть" title="Закрыть">×</button>
-        </header>
-        <div class="content-editor-form">
-          <label class="content-field content-field-wide"><span>Название</span><input id="contentTemplateTitleInput" type="text" maxlength="60" autocomplete="off"></label>
-          <label class="content-field"><span>Формат</span><select id="contentTemplateFormatInput"><option>Reels</option><option>TikTok</option><option>Shorts</option><option>Видео</option><option>Карусель</option><option>Пост</option></select></label>
-          <label class="content-field content-field-wide"><span>Хук-заготовка</span><textarea id="contentTemplateHookInput" rows="2"></textarea></label>
-          <label class="content-field content-field-wide"><span>Структура</span><textarea id="contentTemplateBodyInput" rows="6"></textarea></label>
-        </div>
-        <footer class="content-editor-actions">
-          <button class="content-primary-button" id="saveContentTemplate" type="button">Сохранить шаблон</button>
-          <button class="content-danger-button" id="deleteContentTemplate" type="button" hidden>Удалить шаблон</button>
-        </footer>
-      </section>
-    </div>
-
     </div>
 
     <script src="vendor/supabase-2.110.3.js?v=30"></script>
-    <script src="organizer.js?v=2.0-dev.4"></script>
-    <script src="script.js?v=2.0-dev.4"></script>
+    <script src="organizer.js?v=2.0-dev.5"></script>
+    <script src="script.js?v=2.0-dev.5"></script>
   </body>
 </html>

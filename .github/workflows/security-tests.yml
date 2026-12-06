@@ -31,3 +31,4 @@ jobs:
           version: 2.115.0
       - run: supabase start
       - run: supabase test db
+      - run: node tests/supabase-http-smoke.mjs

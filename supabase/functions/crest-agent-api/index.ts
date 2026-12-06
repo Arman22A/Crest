@@ -93,6 +93,10 @@ export default {
   async fetch(request: Request) {
     if (request.method !== "POST") return methodNotAllowed({});
     try {
+      const origin = request.headers.get("origin");
+      if (origin && origin !== "https://arman22a.github.io") {
+        throw new HttpError(403, "ORIGIN_DENIED", "Origin is not allowed");
+      }
       const hash = await tokenHash(request);
       const body = await readJsonRequest(request, 16384);
       return body.jsonrpc ? await runMcp(hash, body) : jsonResponse(await dispatch(hash, body));

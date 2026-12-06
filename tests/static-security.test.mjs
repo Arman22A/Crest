@@ -11,6 +11,7 @@ test("client and Edge sources contain no private key material", () => {
     "index.html", "script.js", "sw.js",
     "supabase/functions/crest-api/index.ts",
     "supabase/functions/crest-user-api/index.ts",
+    "supabase/functions/crest-agent-api/index.ts",
     "supabase/functions/crest-cron-dispatch/index.ts",
     "supabase/functions/_shared/server-secrets.ts"
   ];
@@ -24,6 +25,7 @@ test("function authentication modes stay split", () => {
   const config = read("supabase/config.toml");
   assert.match(config, /\[functions\.crest-user-api\][\s\S]*?verify_jwt = true/);
   assert.match(config, /\[functions\.crest-cron-dispatch\][\s\S]*?verify_jwt = false/);
+  assert.match(config, /\[functions\.crest-agent-api\][\s\S]*?verify_jwt = false/);
   assert.match(read("supabase/functions/crest-user-api/index.ts"), /auth: "user"/);
   assert.match(read("supabase/functions/crest-cron-dispatch/index.ts"), /cron_secret_hash/);
   assert.match(read("supabase/functions/crest-user-api/index.ts"), /await requireOwner\(context\.supabase\)/);

@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
+
+const config = {};
+const status = execFileSync("supabase", ["status", "-o", "env"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+for (const line of status.split(/\r?\n/)) {
+  const match = line.match(/^([A-Z_]+)="(.*)"$/);
+  if (match) config[match[1]] = match[2];
+}
+const url = config.API_URL;
+const db = config.DB_URL;
+const admin = config.SERVICE_ROLE_KEY || config.SECRET_KEY;
+const publicKey = config.ANON_KEY || config.PUBLISHABLE_KEY;
+assert.ok(url && /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(url), "isolated HTTP endpoint required");
+assert.ok(db && /^postgresql:\/\/[^@]+@(127\.0\.0\.1|localhost):\d+\//.test(db), "isolated database required");
+assert.ok(admin && publicKey, "test stack keys missing");
+
+async function request(path, { key = publicKey, token = key, body } = {}) {
+  const response = await fetch(url + path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: { apikey: key, authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(15000)
+  });
+  return { status: response.status, data: await response.json().catch(() => null) };
+}
+const email = `crest-ci-${randomUUID()}@example.test`;
+const password = randomUUID() + "Ab!";
+const account = await request("/auth/v1/admin/users", {
+  key: admin, body: { email, password, email_confirm: true }
+});
+assert.ok(account.status < 300 && /^[0-9a-f-]{36}$/.test(account.data?.id || ""), "isolated owner creation failed");
+const id = account.data.id;
+execFileSync("psql", [db, "-v", "ON_ERROR_STOP=1", "-q", "-c",
+  `insert into private.crest_app_owners(user_id) values ('${id}');
+   insert into public.progress_sync(sync_id,user_id,payload,revision)
+   values ('user:${id}','${id}','{"calendarData":{}}',1);`], { stdio: "ignore" });
+const login = await request("/auth/v1/token?grant_type=password", { body: { email, password } });
+assert.equal(login.status, 200, "owner password login");
+const token = login.data.access_token;
+const userApi = (body) => request("/functions/v1/crest-user-api", { token, body });
+const first = await userApi({ action: "pull" });
+assert.equal(first.status, 200, "authorized Edge pull");
+assert.equal(first.data.revision, 1);
+const push = await userApi({ action: "push", baseRevision: 1, payload: { calendarData: {}, theme: "system" } });
+assert.equal(push.status, 200, "authorized Edge push");
+assert.equal(push.data.revision, 2);
+const create = await request("/rest/v1/rpc/crest_create_agent", {
+  token, body: { p_name: "Test", p_mode: "confirm", p_scopes: ["schedule.read", "task.create"] }
+});
+assert.equal(create.status, 200, "issue limited test agent");
+assert.match(create.data, /^[0-9a-f]{64}$/);
+const agentApi = (body) => request("/functions/v1/crest-agent-api", { token: create.data, body });
+const init = await agentApi({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26" } });
+assert.equal(init.status, 200);
+assert.equal(init.data.result.serverInfo.name, "Crest");
+const args = { date: "2026-12-06", title: "Test task" };
+const pending = await agentApi({ action: "task.create", args });
+assert.equal(pending.status, 200);
+assert.equal(pending.data.status, "pending");
+const proposal_id = pending.data.proposal_id;
+assert.equal((await agentApi({ action: "task.create", args, proposal_id })).status, 403);
+const approval = await request("/rest/v1/rpc/crest_review_proposal", {
+  token, body: { p_id: proposal_id, p_approve: true }
+});
+assert.equal(approval.data, true);
+assert.equal((await agentApi({ action: "task.create", args, proposal_id })).status, 200);
+assert.equal((await agentApi({ action: "task.create", args, proposal_id })).status, 403);
+const read = await agentApi({ jsonrpc: "2.0", id: 2, method: "tools/call", params: {
+  name: "schedule_read", arguments: { args: { start: args.date, end: args.date } }
+} });
+assert.equal(JSON.parse(read.data.result.content[0].text).tasks[0].title, args.title);
+const backup = await request("/rest/v1/rpc/crest_create_backup", { token, body: {} });
+assert.equal(backup.status, 200);
+const restored = await request("/rest/v1/rpc/crest_read_backup", { token, body: { p_id: backup.data } });
+assert.equal(restored.data.calendarData.tasks.dayPlans[args.date].tasks[0].title, args.title);
+console.log("Isolated Supabase Auth, Edge sync, agent MCP/approval/replay, and backup round-trip passed.");
