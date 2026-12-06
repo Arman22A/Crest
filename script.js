@@ -24,6 +24,8 @@
   const monthNames = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
   const calendarMonthNames = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
   const state = loadState();
+  if (typeof state.useStarterTemplate !== "boolean") state.useStarterTemplate = false;
+  const progressSync = window.CrestProgressSync;
   let currentSession = null;
   let now = new Date();
   let today = currentDayDate();
@@ -510,9 +512,9 @@
       nextState.goalsUpdatedAt = new Date().toISOString();
     }
 
-    nextState.profileName = accountDisplayName(user);
-    nextState.profileUpdatedAt = new Date().toISOString();
-    nextState.useStarterTemplate = canClaimLegacy;
+    nextState.profileName ||= accountDisplayName(user);
+    nextState.profileUpdatedAt ||= new Date().toISOString();
+    nextState.useStarterTemplate = canClaimLegacy && nextState.useStarterTemplate === true;
     nextState.cloudRevision = canClaimLegacy ? Number(nextState.cloudRevision) || 0 : 0;
     localStorage.setItem(userKey, JSON.stringify(nextState));
   }
@@ -1113,13 +1115,13 @@
     return true;
   }
 
-  function migrateState() {
+  function migrateState({ persist = true } = {}) {
     for (const key of ["habitsV2", "habitMarksV2", "restV2"]) {
       if (!state[key] || typeof state[key] !== "object" || Array.isArray(state[key])) state[key] = {};
     }
     const fallbackUpdatedAt = state.localUpdatedAt || new Date().toISOString();
     state.profileName = String(state.profileName || "").trim().slice(0, 40);
-    if (typeof state.useStarterTemplate !== "boolean") state.useStarterTemplate = true;
+    if (typeof state.useStarterTemplate !== "boolean") state.useStarterTemplate = false;
     state.dayPlans = state.dayPlans && typeof state.dayPlans === "object" ? state.dayPlans : {};
     restoreLegacyLockedDays();
     migrateLegacyCalendarData(fallbackUpdatedAt);
@@ -1148,37 +1150,43 @@
 
     delete state.syncUrl;
     delete state.syncKey;
-    localStorage.setItem(storageKey, JSON.stringify(state));
+    if (persist) localStorage.setItem(storageKey, JSON.stringify(state));
   }
 
   function migrateLegacyCalendarData(fallbackUpdatedAt) {
     if (state.calendarData && typeof state.calendarData === "object") {
+      // Some old exports contain both storage formats. Keep explicit entries; fill only missing history.
+      importLegacyDayRecords(state.calendarData, state.dayPlans, state, fallbackUpdatedAt);
       delete state.dayPlans;
       Object.keys(state).filter(isDateKey).forEach((key) => delete state[key]);
       return;
     }
 
-    const sourcePlans = state.dayPlans && typeof state.dayPlans === "object" ? state.dayPlans : {};
-    const sourceEntries = {};
-    Object.keys(state).filter(isDateKey).forEach((key) => {
-      if (state[key] && typeof state[key] === "object") sourceEntries[key] = state[key];
-    });
     const stores = {
       tasks: { dayPlans: {}, entries: {}, updatedAt: fallbackUpdatedAt },
       habits: { dayPlans: {}, entries: {}, updatedAt: fallbackUpdatedAt },
       sport: { dayPlans: {}, entries: {}, updatedAt: fallbackUpdatedAt }
     };
+    importLegacyDayRecords(stores, state.dayPlans, state, fallbackUpdatedAt, state.useStarterTemplate);
+    state.calendarData = stores;
+    state.calendars = normalizeCalendars(state.calendars);
+    state.activeCalendarId ||= "tasks";
+    state.calendarsUpdatedAt ||= fallbackUpdatedAt;
+    delete state.dayPlans;
+    Object.keys(state).filter(isDateKey).forEach((key) => delete state[key]);
+  }
+
+  function importLegacyDayRecords(stores, sourcePlans, sourceEntries, fallbackUpdatedAt, includeStarter = false) {
     const keys = new Set([
-      ...plannedDays.map((day) => day.key),
-      ...Object.keys(sourcePlans),
-      ...Object.keys(sourceEntries)
+      ...(includeStarter ? plannedDays.map((day) => day.key) : []),
+      ...Object.keys(sourcePlans || {}), ...Object.keys(sourceEntries).filter(isDateKey)
     ]);
 
     keys.forEach((key) => {
       if (!isDateKey(key)) return;
       const baseDay = legacyDayForKey(key);
-      const custom = sourcePlans[key] && typeof sourcePlans[key] === "object" ? sourcePlans[key] : {};
-      const allTasks = Array.isArray(custom.tasks) ? cloneTasks(custom.tasks) : cloneTasks(baseDay.tasks);
+      const custom = sourcePlans?.[key] && typeof sourcePlans[key] === "object" ? sourcePlans[key] : {};
+      const allTasks = Array.isArray(custom.tasks) ? cloneTasks(custom.tasks) : includeStarter ? cloneTasks(baseDay.tasks) : [];
       const sourceEntry = sourceEntries[key] && typeof sourceEntries[key] === "object"
         ? sourceEntries[key]
         : { tasks: {}, energy: 5, notes: "", updatedAt: fallbackUpdatedAt };
@@ -1189,7 +1197,10 @@
       };
 
       Object.entries(groups).forEach(([calendarId, tasks]) => {
-        stores[calendarId].dayPlans[key] = {
+        const store = stores[calendarId] ||= { dayPlans: {}, entries: {}, updatedAt: fallbackUpdatedAt };
+        store.dayPlans ||= {};
+        store.entries ||= {};
+        store.dayPlans[key] ??= {
           focus: calendarId === "tasks"
             ? (custom.focus || baseDay.focus)
             : (calendarId === "habits" ? "Ритм и забота о себе" : "Тренировка и восстановление"),
@@ -1199,9 +1210,11 @@
         const taskIds = new Set(tasks.map((task) => task.id));
         const completed = {};
         Object.entries(sourceEntry.tasks || {}).forEach(([taskId, done]) => {
-          if (taskIds.has(taskId)) completed[taskId] = Boolean(done);
+          if (taskIds.has(taskId) || (calendarId === "tasks" && !allTasks.some((task) => task.id === taskId))) {
+            Object.defineProperty(completed, taskId, { value: Boolean(done), enumerable: true, writable: true, configurable: true });
+          }
         });
-        stores[calendarId].entries[key] = {
+        store.entries[key] ??= {
           tasks: completed,
           energy: calendarId === "tasks" ? Number(sourceEntry.energy) || 5 : 5,
           notes: calendarId === "tasks" ? String(sourceEntry.notes || "") : "",
@@ -1210,12 +1223,6 @@
       });
     });
 
-    state.calendarData = stores;
-    state.calendars = defaultCalendars();
-    state.activeCalendarId = "tasks";
-    state.calendarsUpdatedAt = fallbackUpdatedAt;
-    delete state.dayPlans;
-    Object.keys(state).filter(isDateKey).forEach((key) => delete state[key]);
   }
 
   function legacyDayForKey(key) {
@@ -3366,12 +3373,26 @@
     if (!makeOrganizerBackup()) throw new Error("Could not save a safety copy");
     if (!localPreview) {
       if (!await pushCloudState()) throw new Error("Could not synchronize current state");
-      const cloud = await cloudRequest("pull", getSyncSettings({ silent: true }));
-      if (!await organizerRpc("crest_create_backup")) throw new Error("Could not save a cloud safety copy");
-      const saved = await cloudRequest("push", getSyncSettings({ silent: true }), {
-        baseRevision: cloud.revision, payload
-      });
-      applyCloudState(saved.payload, saved.updatedAt, saved.revision);
+      const before = exportProgressState();
+      const revision = state.cloudRevision;
+      const syncSettings = getSyncSettings({ silent: true });
+      isCloudBusy = true;
+      setSyncBusy(true);
+      try {
+        if (!await organizerRpc("crest_create_backup")) throw new Error("Could not save a cloud safety copy");
+        const saved = await cloudRequest("push", syncSettings, { baseRevision: revision, payload });
+        if (saved.revision !== revision + 1 || !saved.payload) throw new Error("Missing restore acknowledgement");
+        captureActiveNotesDraft();
+        const current = exportProgressState();
+        const confirmed = normalizeSyncSnapshot(saved.payload);
+        const pending = !progressSync.equal(before, current);
+        applyCloudState(pending ? progressSync.merge(before, confirmed, current) : confirmed,
+          saved.updatedAt, saved.revision, { confirmed, pending });
+      } finally {
+        isCloudBusy = false;
+        setSyncBusy(false);
+        if (state.localSync?.pending) scheduleCloudSave();
+      }
     } else {
       Object.keys(state).forEach((key) => delete state[key]);
       Object.assign(state, payload);
@@ -3389,7 +3410,7 @@
   function validOrganizerBackup(payload) {
     if (!payload || !Array.isArray(payload.calendars) || !payload.calendarData ||
       typeof payload.calendarData !== "object" || Array.isArray(payload.calendarData)) return false;
-    const blocked = /^(?:__proto__|constructor|prototype|password|access_token|refresh_token|syncCode|apiKey|notificationEndpoint)$/i;
+    const blocked = /^(?:__proto__|constructor|prototype|password|access_token|refresh_token|syncCode|apiKey|notificationEndpoint|localSync)$/i;
     const check = (node, depth = 0) => {
       if (depth > 20) return false;
       if (!node || typeof node !== "object") return true;
@@ -3613,6 +3634,7 @@
       }
     }
     const timestamp = new Date().toISOString();
+    task.updatedAt = timestamp;
     if (moving && restFor(targetKey)) task.createdAt = timestamp;
     const targetPlan = ensureDayPlan(targetKey, calendarId);
     if (!existing || moving) {
@@ -3945,7 +3967,10 @@
     logoutButton.disabled = !user;
     deleteDeviceDataButton.disabled = !user;
     saveProfileNameButton.disabled = !user;
-    if (user && !isCloudBusy) setSyncStatus("Аккаунт подключён. Изменения синхронизируются автоматически.", "ok");
+    if (user && !isCloudBusy) {
+      if (state.localSync?.pending) setSyncStatus("Есть изменения, ожидающие отправки.", "busy");
+      else setSyncStatus("Аккаунт подключён. Изменения синхронизируются автоматически.", "ok");
+    }
   }
 
   function getSyncSettings(options = {}) {
@@ -3966,6 +3991,9 @@
     }
     const settings = getSyncSettings({ silent: options.auto });
     if (!settings) return false;
+    if (!state.localSync?.pending && state.cloudRevision && !state.localSync?.confirmed && !state.syncCode) {
+      return pullCloudState({ auto: options.auto });
+    }
     captureActiveNotesDraft();
     let requestPayload = exportProgressState();
     const usesLegacyMigration = Boolean(state.syncCode);
@@ -3973,25 +4001,45 @@
     isCloudBusy = true;
     setSyncBusy(true);
     if (!options.auto) setSyncStatus("Сохраняю прогресс в облако...", "busy");
+    clearTimeout(cloudSaveTimer);
     cloudSaveTimer = null;
 
     try {
       for (let attempt = 0; attempt < 2; attempt += 1) {
+        const revision = state.cloudRevision || 0;
         try {
+          const previousAttempt = state.localSync?.inFlight;
+          if (previousAttempt?.revision === revision) {
+            requestPayload = previousAttempt.payload;
+          } else {
+            state.localSync = { ...state.localSync, pending: true, inFlight: { revision, payload: requestPayload } };
+            localStorage.setItem(storageKey, JSON.stringify(state));
+          }
           const result = await cloudRequest("push", settings, {
             payload: requestPayload,
-            baseRevision: state.cloudRevision || 0,
+            baseRevision: revision,
             reminderDays: buildReminderDays(),
             ...(usesLegacyMigration ? { legacyCode: state.syncCode } : {})
           }, { useLegacy: usesLegacyMigration });
+          if (!Number.isSafeInteger(result.revision) || result.revision !== revision + 1 ||
+            !result.payload || typeof result.payload !== "object" || Array.isArray(result.payload)) {
+            throw new Error("Missing progress acknowledgement");
+          }
           captureActiveNotesDraft();
+          const current = exportProgressState();
+          const confirmed = normalizeSyncSnapshot(result.payload);
+          const pending = !progressSync.equal(requestPayload, current);
           applyCloudState(
-            mergeCloudPayloadWithLocalChanges(result.payload, requestPayload),
+            pending ? progressSync.merge(requestPayload, confirmed, current) : confirmed,
             result.updatedAt,
-            result.revision
+            result.revision,
+            { confirmed, pending }
           );
           if (usesLegacyMigration) clearLegacyCloudPassword();
-          if (!options.auto) {
+          if (pending) scheduleCloudSave();
+          if (pending) {
+            setSyncStatus("Часть изменений ещё ожидает отправки.", "busy");
+          } else if (!options.auto) {
             setSyncStatus(
               result.remindersUpdated === false
                 ? "Прогресс сохранён. Настройки напоминаний обновятся при следующей синхронизации."
@@ -4001,19 +4049,32 @@
           } else {
             setSyncStatus("Сохранено в облако.", "ok");
           }
-          return true;
+          return !pending;
         } catch (error) {
           const conflict = error?.code === "REVISION_CONFLICT" ? error.details : null;
           if (attempt > 0 || !conflict || !conflict.payload || !Number.isFinite(Number(conflict.revision))) throw error;
-          const merged = mergeConcurrentProgress(conflict.payload, exportProgressState());
-          applyCloudState(merged, conflict.updatedAt, Number(conflict.revision));
+          const baseline = state.localSync?.confirmed;
+          if (!baseline && state.cloudRevision && !usesLegacyMigration) {
+            setSyncStatus("Локальная копия сохранена. Нужна проверка конфликта до отправки.", "error");
+            return false;
+          }
+          captureActiveNotesDraft();
+          if (!Number.isSafeInteger(conflict.revision) || conflict.revision <= revision) throw error;
+          const confirmed = normalizeSyncSnapshot(conflict.payload);
+          const sent = state.localSync?.inFlight;
+          const ancestor = sent && Number(conflict.revision) === sent.revision + 1 &&
+            progressSync.equal(confirmed, sent.payload) ? sent.payload : baseline;
+          const merged = progressSync.merge(ancestor, confirmed, exportProgressState());
+          applyCloudState(merged, conflict.updatedAt, Number(conflict.revision), { confirmed, pending: true });
           requestPayload = exportProgressState();
         }
       }
     } catch (error) {
-      if (!options.auto) {
+      if (!options.auto || state.localSync?.pending) {
         setSyncStatus(
-          error?.code === "RATE_LIMITED"
+          error?.code === "LEGACY_ALREADY_IMPORTED"
+            ? "Старая облачная копия уже была перенесена. Локальные изменения сохранены на устройстве."
+            : error?.code === "RATE_LIMITED"
             ? "Слишком много запросов синхронизации. Подожди минуту и повтори."
             : "Не получилось сохранить изменения. Проверь интернет.",
           "error"
@@ -4035,7 +4096,7 @@
   }
 
   async function pullCloudState(options = {}) {
-    if (isCloudBusy && options.auto) return;
+    if (isCloudBusy) return;
     if (options.auto && cloudSaveTimer) return;
     if (options.auto && isNotesInputActive()) return;
     if (notesCloudSaveTimer) {
@@ -4049,7 +4110,8 @@
     }
     const settings = getSyncSettings({ silent: options.auto });
     if (!settings) return;
-    const requestPayload = exportProgressState();
+    if (state.localSync?.pending || state.syncCode) return pushCloudState({ auto: options.auto });
+    const before = exportProgressState();
 
     isCloudBusy = true;
     setSyncBusy(true);
@@ -4057,23 +4119,36 @@
 
     try {
       const result = await cloudRequest("pull", settings);
-      if (state.syncCode) {
-        isCloudBusy = false;
-        setSyncBusy(false);
-        return await pushCloudState({ auto: true });
-      }
       if (!result.exists && options.pushIfEmpty) {
+        if (state.cloudRevision) {
+          setSyncStatus("Облачная история недоступна. Локальные данные сохранены.", "error");
+          return false;
+        }
         isCloudBusy = false;
         setSyncBusy(false);
         return await pushCloudState({ auto: true });
       }
-      if (result.exists && (!state.cloudRevision || result.revision > state.cloudRevision)) {
+      if (result.exists && (!Number.isSafeInteger(result.revision) || result.revision < 1 ||
+        !result.payload || typeof result.payload !== "object" || Array.isArray(result.payload) ||
+        result.revision < (state.cloudRevision || 0))) throw new Error("Invalid progress response");
+      if (result.exists && (!state.localSync?.confirmed || result.revision > state.cloudRevision)) {
         captureActiveNotesDraft();
+        const current = exportProgressState();
+        const changed = Boolean(state.localSync?.pending);
+        const confirmed = normalizeSyncSnapshot(result.payload);
+        if (!state.localSync?.confirmed && state.cloudRevision && !progressSync.equal(before, confirmed)) {
+          if ((Date.parse(before.localUpdatedAt) || 0) > (Date.parse(state.cloudUpdatedAt) || 0) || !makeOrganizerBackup()) {
+            setSyncStatus("Обновление приостановлено: локальная история отличается от облачной.", "error");
+            return false;
+          }
+        }
         applyCloudState(
-          mergeConcurrentProgress(result.payload, requestPayload),
+          changed ? progressSync.merge(before, confirmed, current) : confirmed,
           result.updatedAt,
-          result.revision
+          result.revision,
+          { confirmed, pending: changed }
         );
+        if (changed) scheduleCloudSave();
         setSyncStatus(options.auto ? "Подтянул свежие изменения из облака." : "Прогресс загружен. Календарь, профиль и фото обновлены.", "ok");
       } else if (!options.auto) {
         setSyncStatus("У тебя уже свежая версия прогресса.", "ok");
@@ -4091,7 +4166,8 @@
   }
 
   function exportProgressState() {
-    const copy = JSON.parse(JSON.stringify(state));
+    const { localSync, ...progress } = state;
+    const copy = JSON.parse(JSON.stringify(progress));
     delete copy.syncCode;
     delete copy.cloudUpdatedAt;
     delete copy.cloudRevision;
@@ -4100,11 +4176,26 @@
     return copy;
   }
 
-  function applyCloudState(payload, cloudUpdatedAt, cloudRevision) {
+  function normalizeSyncSnapshot(payload) {
+    const previous = { ...state };
+    try {
+      for (const key of Object.keys(state)) delete state[key];
+      Object.assign(state, structuredClone(payload));
+      migrateState({ persist: false });
+      return exportProgressState();
+    } finally {
+      for (const key of Object.keys(state)) delete state[key];
+      Object.assign(state, previous);
+    }
+  }
+
+  function applyCloudState(payload, cloudUpdatedAt, cloudRevision, sync) {
+    const previous = { ...state };
     const localDevice = {
       remindersEnabled: state.remindersEnabled,
       notificationEndpoint: state.notificationEndpoint
     };
+    if (state.syncCode) localDevice.syncCode = state.syncCode;
     isApplyingCloud = true;
     Object.keys(state).forEach((key) => delete state[key]);
     Object.assign(state, payload, {
@@ -4113,10 +4204,16 @@
       remindersEnabled: localDevice.remindersEnabled,
       notificationEndpoint: localDevice.notificationEndpoint
     });
-    migrateState();
+    if (sync) state.localSync = { confirmed: structuredClone(sync.confirmed), pending: Boolean(sync.pending) };
+    try {
+      migrateState({ persist: false });
+      localStorage.setItem(storageKey, JSON.stringify(state));
+    } catch (error) {
+      for (const key of Object.keys(state)) delete state[key];
+      Object.assign(state, previous);
+      throw error;
+    } finally { isApplyingCloud = false; }
     today = currentDayDate();
-    saveState({ skipCloud: true });
-    isApplyingCloud = false;
     renderCalendarNavigation();
     renderCalendar();
     renderStats();
@@ -4131,182 +4228,6 @@
     applyTheme(state.theme || "light");
     applyAccent(state.accent);
     if (activeModal === "day") renderDay();
-  }
-
-  function mergeCloudPayloadWithLocalChanges(payload, baseline) {
-    const merged = JSON.parse(JSON.stringify(payload || {}));
-    const current = exportProgressState();
-    const baselineState = baseline || {};
-    const handledKeys = new Set(["calendarData", "habitsV2", "habitMarksV2", "restV2"]);
-    merged.calendarData = mergeChangedCalendarData(
-      merged.calendarData,
-      current.calendarData,
-      baselineState.calendarData
-    );
-    for (const key of ["habitsV2", "habitMarksV2", "restV2"]) {
-      merged[key] = { ...merged[key] };
-      for (const id of Object.keys(current[key] || {})) {
-        if (JSON.stringify(current[key][id]) !== JSON.stringify(baselineState[key]?.[id])) {
-          merged[key][id] = newerUpdatedValue(merged[key][id], current[key][id]);
-        }
-      }
-    }
-
-    new Set([...Object.keys(current), ...Object.keys(baselineState)]).forEach((key) => {
-      if (!handledKeys.has(key)) preserveChangedValue(merged, current, baselineState, key);
-    });
-    return merged;
-  }
-
-  function mergeConcurrentProgress(serverValue, localValue) {
-    const server = serverValue && typeof serverValue === "object" ? serverValue : {};
-    const local = localValue && typeof localValue === "object" ? localValue : {};
-    const merged = { ...server, ...local };
-    merged.dayPlans = mergeConcurrentUpdatedMap(server.dayPlans, local.dayPlans);
-    merged.calendarData = mergeConcurrentCalendarData(server.calendarData, local.calendarData);
-    for (const key of ["habitsV2", "habitMarksV2", "restV2"]) {
-      merged[key] = mergeConcurrentUpdatedMap(server[key], local[key]);
-    }
-
-    new Set([...Object.keys(server), ...Object.keys(local)])
-      .forEach((key) => {
-        if (isDateKey(key)) merged[key] = newerUpdatedValue(server[key], local[key]);
-      });
-
-    [
-      ["goals", "goalsUpdatedAt"],
-      ["profileName", "profileUpdatedAt"],
-      ["profilePhoto", "profileUpdatedAt"],
-      ["profilePhotoVersion", "profileUpdatedAt"],
-      ["theme", "themeUpdatedAt"],
-      ["accent", "accentUpdatedAt"],
-      ["haptics", "hapticsUpdatedAt"],
-      ["calendars", "calendarsUpdatedAt"],
-      ["taskTypes", "taskTypesUpdatedAt"],
-      ["activeCalendarId", "activeCalendarUpdatedAt"],
-      ["contentStudio", "contentStudioUpdatedAt"],
-      ["reminderMorning", "reminderUpdatedAt"],
-      ["reminderEvening", "reminderUpdatedAt"],
-      ["reminderTimezone", "reminderUpdatedAt"],
-      ["notificationPrivacy", "reminderUpdatedAt"]
-    ].forEach(([field, timestampField]) => {
-      chooseConcurrentSection(merged, server, local, field, timestampField);
-    });
-
-    delete merged.lockedDays;
-    merged.schemaVersion = Math.max(Number(merged.schemaVersion) || 0, 34);
-    return merged;
-  }
-
-  function mergeConcurrentCalendarData(serverValue, localValue) {
-    const server = serverValue && typeof serverValue === "object" ? serverValue : {};
-    const local = localValue && typeof localValue === "object" ? localValue : {};
-    const result = {};
-    new Set([...Object.keys(server), ...Object.keys(local)]).forEach((calendarId) => {
-      const left = server[calendarId] && typeof server[calendarId] === "object" ? server[calendarId] : {};
-      const right = local[calendarId] && typeof local[calendarId] === "object" ? local[calendarId] : {};
-      if (!(calendarId in server)) {
-        result[calendarId] = JSON.parse(JSON.stringify(right));
-        return;
-      }
-      if (!(calendarId in local)) {
-        result[calendarId] = JSON.parse(JSON.stringify(left));
-        return;
-      }
-      const mergedStore = { ...left, ...right };
-      mergedStore.dayPlans = mergeConcurrentUpdatedMap(left.dayPlans, right.dayPlans);
-      mergedStore.entries = mergeConcurrentUpdatedMap(left.entries, right.entries);
-      const leftTime = Date.parse(String(left.updatedAt || "")) || 0;
-      const rightTime = Date.parse(String(right.updatedAt || "")) || 0;
-      mergedStore.updatedAt = rightTime >= leftTime ? right.updatedAt : left.updatedAt;
-      result[calendarId] = mergedStore;
-    });
-    return result;
-  }
-
-  function mergeConcurrentUpdatedMap(serverValue, localValue) {
-    const server = serverValue && typeof serverValue === "object" ? serverValue : {};
-    const local = localValue && typeof localValue === "object" ? localValue : {};
-    const result = {};
-    new Set([...Object.keys(server), ...Object.keys(local)])
-      .forEach((key) => { result[key] = newerUpdatedValue(server[key], local[key]); });
-    return result;
-  }
-
-  function newerUpdatedValue(left, right) {
-    if (right === undefined) return left;
-    if (left === undefined) return right;
-    const leftTime = Date.parse(left && typeof left === "object" ? String(left.updatedAt || "") : "") || 0;
-    const rightTime = Date.parse(right && typeof right === "object" ? String(right.updatedAt || "") : "") || 0;
-    return rightTime >= leftTime ? right : left;
-  }
-
-  function chooseConcurrentSection(target, server, local, field, timestampField) {
-    const serverTime = Date.parse(String(server[timestampField] || "")) || 0;
-    const localTime = Date.parse(String(local[timestampField] || "")) || 0;
-    if (localTime >= serverTime) {
-      target[field] = local[field];
-      target[timestampField] = local[timestampField];
-    } else {
-      target[field] = server[field];
-      target[timestampField] = server[timestampField];
-    }
-  }
-
-  function mergeChangedCalendarData(cloudValue, currentValue, baselineValue) {
-    const target = cloudValue && typeof cloudValue === "object"
-      ? JSON.parse(JSON.stringify(cloudValue))
-      : {};
-    const currentData = currentValue && typeof currentValue === "object" ? currentValue : {};
-    const baselineData = baselineValue && typeof baselineValue === "object" ? baselineValue : {};
-    new Set([...Object.keys(currentData), ...Object.keys(baselineData)]).forEach((calendarId) => {
-      const currentStore = currentData[calendarId];
-      const baselineStore = baselineData[calendarId];
-      if (JSON.stringify(currentStore) === JSON.stringify(baselineStore)) return;
-      if (currentStore === undefined) {
-        delete target[calendarId];
-        return;
-      }
-      if (!baselineStore) {
-        target[calendarId] = JSON.parse(JSON.stringify(currentStore));
-        return;
-      }
-
-      const targetStore = target[calendarId] && typeof target[calendarId] === "object"
-        ? { ...target[calendarId] }
-        : {};
-      ["dayPlans", "entries"].forEach((mapName) => {
-        const targetMap = targetStore[mapName] && typeof targetStore[mapName] === "object"
-          ? { ...targetStore[mapName] }
-          : {};
-        const currentMap = currentStore[mapName] && typeof currentStore[mapName] === "object"
-          ? currentStore[mapName]
-          : {};
-        const baselineMap = baselineStore[mapName] && typeof baselineStore[mapName] === "object"
-          ? baselineStore[mapName]
-          : {};
-        new Set([...Object.keys(currentMap), ...Object.keys(baselineMap)]).forEach((key) => {
-          preserveChangedValue(targetMap, currentMap, baselineMap, key);
-        });
-        targetStore[mapName] = targetMap;
-      });
-      new Set([...Object.keys(currentStore), ...Object.keys(baselineStore)]).forEach((key) => {
-        if (!["dayPlans", "entries"].includes(key)) {
-          preserveChangedValue(targetStore, currentStore, baselineStore, key);
-        }
-      });
-      target[calendarId] = targetStore;
-    });
-    return target;
-  }
-
-  function preserveChangedValue(target, current, baseline, key) {
-    if (JSON.stringify(current[key]) === JSON.stringify(baseline[key])) return;
-    if (current[key] === undefined) {
-      delete target[key];
-      return;
-    }
-    target[key] = JSON.parse(JSON.stringify(current[key]));
   }
 
   function startAutoSync() {
@@ -4326,6 +4247,7 @@
     if (!getSyncSettings({ silent: true }) || isApplyingCloud) return;
     clearTimeout(cloudSaveTimer);
     cloudSaveTimer = setTimeout(() => {
+      cloudSaveTimer = null;
       pushCloudState({ auto: true });
     }, delay);
   }
@@ -4333,7 +4255,7 @@
   async function cloudRequest(action, settings, data = {}, options = {}) {
     const { data: sessionData, error: sessionError } = await authClient.auth.getSession();
     const session = sessionData?.session;
-    if (sessionError || !session) {
+    if (sessionError || !session || session.user.id !== settings?.userId || session.user.id !== bootstrapUserId) {
       const authError = new Error("Authentication required");
       authError.code = "AUTH_REQUIRED";
       throw authError;
@@ -4660,7 +4582,7 @@
     if (changed) {
       entry.notes = nextNotes;
       entry.updatedAt = new Date().toISOString();
-      saveState({ skipCloud: true });
+      saveState({ skipCloud: true, syncChange: true });
     }
 
     if (options.cloudDelay !== null && (changed || options.cloudDelay <= 100)) {
@@ -4687,6 +4609,9 @@
 
   function saveState(options = {}) {
     state.localUpdatedAt = new Date().toISOString();
+    if (!localPreview && bootstrapUserId && (!options.skipCloud || options.syncChange)) {
+      state.localSync = { ...state.localSync, pending: true };
+    }
     localStorage.setItem(storageKey, JSON.stringify(state));
     if (!options.skipCloud) scheduleCloudSave();
   }
@@ -4715,7 +4640,7 @@
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("sw.js?v=2.0-dev.12").then((registration) => registration.update()).catch(() => {});
+      navigator.serviceWorker.register("sw.js?v=2.0-dev.13").then((registration) => registration.update()).catch(() => {});
     });
   }
 })();

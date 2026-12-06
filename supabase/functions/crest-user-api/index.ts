@@ -30,7 +30,8 @@ export default {
       await consumeRateLimit(context.supabase, input.action);
 
       if (input.action === "pull") return await pullProgress(context.supabase, cors.headers);
-      if (input.action === "push") return await pushProgress(context.supabase, input, cors.headers);
+      if (input.action === "push") return await pushProgress(context.supabase, context.supabaseAdmin,
+        context.userClaims.id, context.jwtClaims?.session_id, input, cors.headers);
       if (input.action === "subscribe") return await subscribe(context.supabase, context.userClaims.id, input, cors.headers);
       if (input.action === "unsubscribe") return await unsubscribe(context.supabase, input.endpoint, cors.headers);
       return await testNotification(context.supabase, context.supabaseAdmin, input.endpoint, cors.headers);
@@ -58,6 +59,9 @@ async function pullProgress(supabase: any, headers: HeadersInit) {
 
 async function pushProgress(
   supabase: any,
+  admin: any,
+  userId: string,
+  sessionId: unknown,
   input: {
     baseRevision: number;
     payload: Record<string, unknown>;
@@ -65,12 +69,16 @@ async function pushProgress(
   },
   headers: HeadersInit
 ) {
-  const { data, error } = await supabase
-    .rpc("crest_push_progress", {
+  if (typeof sessionId !== "string") throw new HttpError(401, "AUTH_REQUIRED", "Session required");
+  const { data, error } = await admin
+    .rpc("crest_commit_progress", {
+      p_user_id: userId,
+      p_session_id: sessionId,
       p_base_revision: input.baseRevision,
       p_payload: input.payload
     })
     .single();
+  if (error?.code === "42501") throw new HttpError(403, "ACCESS_DENIED", "Session not authorized");
   if (error || !data) throw databaseError();
 
   if (data.result_status === "conflict") {

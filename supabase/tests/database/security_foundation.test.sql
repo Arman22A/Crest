@@ -1,7 +1,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select plan(26);
+select plan(32);
 
 insert into auth.users (id, email, email_confirmed_at) values
   ('11111111-1111-4111-8111-111111111111', 'owner@crest.test', now()),
@@ -27,13 +27,14 @@ select ok(
   'push_subscriptions has RLS enabled'
 );
 select has_index('public', 'progress_sync', 'progress_sync_user_id_key', 'one progress row per user is indexed uniquely');
-select function_privs_are(
-  'public', 'crest_push_progress', array['bigint', 'jsonb'], 'authenticated', array['EXECUTE'],
-  'authenticated can call only the RLS-scoped OCC operation'
+select ok(
+  not has_function_privilege('authenticated', 'public.crest_push_progress(bigint,jsonb)', 'EXECUTE'),
+  'authenticated cannot call the legacy write RPC'
 );
 select ok(
-  has_table_privilege('authenticated', 'public.progress_sync', 'SELECT,INSERT,UPDATE'),
-  'authenticated has only the operations needed for progress synchronization'
+  has_table_privilege('authenticated', 'public.progress_sync', 'SELECT')
+  and not has_table_privilege('authenticated', 'public.progress_sync', 'INSERT,UPDATE'),
+  'authenticated can read progress but cannot write directly'
 );
 select ok(
   not has_table_privilege('authenticated', 'public.progress_sync', 'DELETE'),
@@ -64,16 +65,33 @@ select results_eq(
   array[1::bigint],
   'the allowlisted owner sees only their row'
 );
+select throws_ok($$insert into public.progress_sync(sync_id,user_id,payload) values
+  ('user:11111111-1111-4111-8111-111111111111','11111111-1111-4111-8111-111111111111','{}')$$,
+  '42501', null, 'the owner cannot insert directly');
+select throws_ok($$update public.progress_sync set payload='{}'$$,
+  '42501', null, 'the owner cannot replace their own payload directly');
+select throws_ok($$select * from public.crest_commit_progress('11111111-1111-4111-8111-111111111111',
+  '33333333-3333-4333-8333-333333333333',1,'{}')$$, '42501', null, 'the owner cannot bypass Edge validation via RPC');
+reset role;
+set local role service_role;
 select results_eq(
-  $$select result_status, current_revision from public.crest_push_progress(1, '{"device":"phone"}'::jsonb)$$,
+  $$select result_status, current_revision from public.crest_commit_progress('11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333',1,'{"device":"phone"}'::jsonb)$$,
   $$values ('saved'::text, 2::bigint)$$,
   'the first device saves revision 2'
 );
 select results_eq(
-  $$select result_status, current_revision from public.crest_push_progress(1, '{"device":"laptop"}'::jsonb)$$,
+  $$select result_status, current_revision from public.crest_commit_progress('11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333',1,'{"device":"laptop"}'::jsonb)$$,
   $$values ('conflict'::text, 2::bigint)$$,
   'a stale second device receives a conflict instead of overwriting'
 );
+select throws_ok($$select * from public.crest_commit_progress('11111111-1111-4111-8111-111111111111',
+  '55555555-5555-4555-8555-555555555555',2,'{}')$$, '42501', null, 'writer rejects a missing session');
+select throws_ok($$select * from public.crest_commit_progress('22222222-2222-4222-8222-222222222222',
+  '33333333-3333-4333-8333-333333333333',1,'{}')$$, '42501', null, 'writer rejects a session from another account');
+select throws_ok($$select * from public.crest_commit_progress('11111111-1111-4111-8111-111111111111',
+  '33333333-3333-4333-8333-333333333333',2,'[]')$$, '22023', null, 'writer rejects non-object payloads');
+reset role;
+set local role authenticated;
 select results_eq(
   $$select payload->>'device' from public.progress_sync$$,
   array['phone'::text],

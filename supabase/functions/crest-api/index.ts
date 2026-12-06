@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2.110.3";
 import webpush from "npm:web-push@3.6.7";
+import { HttpError, readJsonRequest, validateProgressPayload, validateReminderDays } from "../_shared/validation.ts";
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
 const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -15,7 +16,7 @@ Deno.serve(async (request) => {
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405, corsHeaders);
 
   try {
-    const body = await request.json();
+    const body = await readJsonRequest(request);
     const action = String(body.action || "");
 
     if (action === "dispatch") {
@@ -25,16 +26,17 @@ Deno.serve(async (request) => {
 
     const user = await authenticatedUser(request);
     if (action === "pull") return await pullProgress(user.id, corsHeaders);
-    if (action === "push") return await pushProgress(user.id, body, corsHeaders);
+    if (action === "push") return await pushProgress(user.id, user.sessionId, body, corsHeaders);
     if (action === "subscribe") return await subscribe(user.id, body, corsHeaders);
     if (action === "unsubscribe") return await unsubscribe(user.id, body, corsHeaders);
     if (action === "test_notification") return await testNotification(user.id, body, corsHeaders);
     return json({ error: "Unknown action", code: "UNKNOWN_ACTION" }, 400, corsHeaders);
   } catch (error) {
+    if (error instanceof HttpError) return json({ error: error.message, code: error.code }, error.status, corsHeaders);
     if (error instanceof AuthError) {
       return json({ error: error.message, code: "AUTH_REQUIRED" }, 401, corsHeaders);
     }
-    console.error(error);
+    console.error("Crest legacy gateway request failed");
     return json({ error: "Crest cloud request failed", code: "SERVER_ERROR" }, 500, corsHeaders);
   }
 });
@@ -42,26 +44,23 @@ Deno.serve(async (request) => {
 async function pullProgress(userId: string, headers: HeadersInit) {
   const row = await progressRow(userId);
   if (!row) return json({ exists: false, payload: {}, revision: 0, updatedAt: null }, 200, headers);
-  const restored = restoreLegacyLockedDays(isObject(row.payload) ? row.payload : {});
-  if (!restored.changed) {
-    return json({ exists: true, payload: restored.payload, revision: row.revision, updatedAt: row.updated_at }, 200, headers);
-  }
-
-  const revision = Number(row.revision) + 1;
-  const updatedAt = new Date().toISOString();
-  const { error } = await supabase
-    .from("progress_sync")
-    .update({ payload: restored.payload, revision, updated_at: updatedAt })
-    .eq("user_id", userId);
-  if (error) throw error;
-  return json({ exists: true, payload: restored.payload, revision, updatedAt }, 200, headers);
+  const { payload } = restoreLegacyLockedDays(isObject(row.payload) ? row.payload : {});
+  return json({ exists: true, payload, revision: row.revision, updatedAt: row.updated_at }, 200, headers);
 }
 
-async function pushProgress(userId: string, body: Record<string, unknown>, headers: HeadersInit) {
-  const syncId = userSyncId(userId);
-  const incoming = restoreLegacyLockedDays(isObject(body.payload) ? body.payload : {}).payload;
-  const baseRevision = Number(body.baseRevision) || 0;
+async function pushProgress(userId: string, sessionId: string, body: Record<string, unknown>, headers: HeadersInit) {
+  const incoming = restoreLegacyLockedDays(validateProgressPayload(body.payload)).payload;
+  const reminderDays = body.reminderDays === undefined ? undefined : validateReminderDays(body.reminderDays);
+  const baseRevision = body.baseRevision ?? 0;
+  if (typeof baseRevision !== "number" || !Number.isSafeInteger(baseRevision) || baseRevision < 0) {
+    throw new HttpError(400, "INVALID_PAYLOAD", "Invalid base revision");
+  }
   const accountCurrent = await progressRow(userId);
+  const expected = Number(accountCurrent?.revision || 0);
+  if (baseRevision !== expected) return json({
+    error: "Progress changed on another device", code: "REVISION_CONFLICT", payload: accountCurrent?.payload || {},
+    revision: expected, updatedAt: accountCurrent?.updated_at || null
+  }, 409, headers);
   let current = accountCurrent ? {
     ...accountCurrent,
     payload: restoreLegacyLockedDays(isObject(accountCurrent.payload) ? accountCurrent.payload : {}).payload
@@ -81,51 +80,31 @@ async function pushProgress(userId: string, body: Record<string, unknown>, heade
     }
   }
   const payload = current
-    ? mergeProgress(current.payload || {}, incoming, baseRevision === Number(current.revision))
+    ? mergeProgress(current.payload || {}, incoming, !legacySyncId)
     : incoming;
-  const revision = current ? Number(current.revision) + 1 : 1;
-  const updatedAt = new Date().toISOString();
+  validateProgressPayload(payload);
+  const { data: saved, error } = await supabase.rpc("crest_commit_progress", {
+    p_user_id: userId, p_session_id: sessionId, p_base_revision: baseRevision, p_payload: payload,
+    ...(legacySyncId ? { p_legacy_sync_id: legacySyncId } : {})
+  }).single();
+  if (error?.code === "42501") throw new HttpError(403, "ACCESS_DENIED", "Session not authorized");
+  if (error || !saved) throw error || new Error("Missing progress acknowledgement");
+  const { current_revision: revision, server_updated_at: updatedAt } = saved;
+  if (saved.result_status !== "saved") return json({
+    error: "Progress was not saved", code: saved.result_status === "legacy_claimed" ? "LEGACY_ALREADY_IMPORTED" : "REVISION_CONFLICT",
+    payload: saved.server_payload || {}, revision, updatedAt
+  }, 409, headers);
 
-  let error;
-  if (accountCurrent) {
-    ({ error } = await supabase
-      .from("progress_sync")
-      .update({ payload, revision, updated_at: updatedAt })
-      .eq("user_id", userId));
-  } else {
-    ({ error } = await supabase.from("progress_sync").insert({
-      sync_id: syncId,
-      user_id: userId,
-      payload,
-      revision,
-      updated_at: updatedAt
-    }));
-  }
-  if (error) throw error;
-
-  if (isObject(body.reminderDays)) {
+  let remindersUpdated = true;
+  if (reminderDays !== undefined) {
     const { error: reminderError } = await supabase
       .from("push_subscriptions")
-      .update({ reminder_days: body.reminderDays, updated_at: updatedAt })
+      .update({ reminder_days: reminderDays, updated_at: updatedAt })
       .eq("user_id", userId);
-    if (reminderError) throw reminderError;
+    remindersUpdated = !reminderError;
   }
 
-  if (legacySyncId) {
-    const { error: subscriptionMigrationError } = await supabase
-      .from("push_subscriptions")
-      .update({ sync_id: syncId, user_id: userId, updated_at: updatedAt })
-      .eq("sync_id", legacySyncId);
-    if (subscriptionMigrationError) throw subscriptionMigrationError;
-    const { error: legacyDeleteError } = await supabase
-      .from("progress_sync")
-      .delete()
-      .eq("sync_id", legacySyncId)
-      .is("user_id", null);
-    if (legacyDeleteError) throw legacyDeleteError;
-  }
-
-  return json({ exists: true, payload, revision, updatedAt }, 200, headers);
+  return json({ exists: true, payload, revision, updatedAt, remindersUpdated }, 200, headers);
 }
 
 async function subscribe(userId: string, body: Record<string, unknown>, headers: HeadersInit) {
@@ -282,9 +261,10 @@ async function authenticatedUser(request: Request) {
   const authorization = request.headers.get("authorization") || "";
   const token = authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
   if (!token) throw new AuthError("Sign in required");
-  const { data, error } = await supabase.auth.getUser(token);
-  if (error || !data.user) throw new AuthError("Session is invalid or expired");
-  return data.user;
+  const { data, error } = await supabase.auth.getClaims(token);
+  const sessionId = data?.claims.session_id;
+  if (error || !data?.claims.sub || typeof sessionId !== "string") throw new AuthError("Session is invalid or expired");
+  return { id: data.claims.sub, sessionId };
 }
 
 function userSyncId(userId: string) {

@@ -399,7 +399,7 @@ function validateEntries(value: unknown, field: string, counters: { dayRecords: 
 function validateTask(value: unknown) {
   const task = expectObject(value, "task");
   expectOnlyKeys(task, ["id", "title", "meta", "type", "startTime", "endTime", "challenge",
-    "habitId", "automaticHabit", "createdAt"], "task");
+    "habitId", "automaticHabit", "createdAt", "updatedAt"], "task");
   expectId(task.id, "task id");
   expectString(task.title, "task title", LIMITS.taskTitle);
   optionalString(task.meta, "task description", LIMITS.taskMeta);
@@ -409,6 +409,7 @@ function validateTask(value: unknown) {
   if (task.endTime && (!task.startTime || task.startTime === task.endTime)) throw invalid("invalid task interval");
   if (task.habitId !== undefined) expectId(task.habitId, "linked habit");
   optionalTimestamp(task.createdAt, "task creation");
+  optionalTimestamp(task.updatedAt, "task update");
   optionalBoolean(task.challenge, "challenge task");
   optionalBoolean(task.automaticHabit, "automatic habit");
 }

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 
 const config = {};
@@ -16,9 +16,9 @@ assert.ok(url && /^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(url), "isolated 
 assert.ok(db && /^postgresql:\/\/[^@]+@(127\.0\.0\.1|localhost):\d+\//.test(db), "isolated database required");
 assert.ok(admin && publicKey, "test stack keys missing");
 
-async function request(path, { key = publicKey, token = key, body } = {}) {
+async function request(path, { key = publicKey, token = key, body, method = body === undefined ? "GET" : "POST" } = {}) {
   const response = await fetch(url + path, {
-    method: body === undefined ? "GET" : "POST",
+    method,
     headers: { apikey: key, authorization: `Bearer ${token}`, "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(15000)
@@ -32,10 +32,12 @@ const account = await request("/auth/v1/admin/users", {
 });
 assert.ok(account.status < 300 && /^[0-9a-f-]{36}$/.test(account.data?.id || ""), "isolated owner creation failed");
 const id = account.data.id;
+const legacyCode = randomUUID();
+const legacyId = createHash("sha256").update(legacyCode).digest("hex");
 execFileSync("psql", [db, "-v", "ON_ERROR_STOP=1", "-q", "-c",
   `insert into private.crest_app_owners(user_id) values ('${id}');
    insert into public.progress_sync(sync_id,user_id,payload,revision)
-   values ('user:${id}','${id}','{"calendarData":{}}',1);`], { stdio: "ignore" });
+   values ('user:${id}','${id}','{"calendarData":{}}',1), ('${legacyId}',null,'{"calendarData":{}}',1);`], { stdio: "ignore" });
 const login = await request("/auth/v1/token?grant_type=password", { body: { email, password } });
 assert.equal(login.status, 200, "owner password login");
 const token = login.data.access_token;
@@ -43,9 +45,33 @@ const userApi = (body) => request("/functions/v1/crest-user-api", { token, body 
 const first = await userApi({ action: "pull" });
 assert.equal(first.status, 200, "authorized Edge pull");
 assert.equal(first.data.revision, 1);
+const denied = [
+  await request("/rest/v1/progress_sync", { token, body: { sync_id: `user:${id}`, user_id: id, payload: {} } }),
+  await request(`/rest/v1/progress_sync?user_id=eq.${id}`, { token, method: "PATCH", body: { payload: {} } }),
+  await request("/rest/v1/rpc/crest_push_progress", { token, body: { p_base_revision: 1, p_payload: {} } }),
+  await request("/rest/v1/rpc/crest_commit_progress", { token, body: {
+    p_user_id: id, p_session_id: randomUUID(), p_base_revision: 1, p_payload: {}
+  } })
+];
+for (const result of denied) assert.ok(result.status === 403 || result.status === 404, "direct write must be rejected");
+assert.equal((await userApi({ action: "push", baseRevision: 1, payload: { unknownField: true } })).status, 400);
+assert.equal((await userApi({ action: "pull" })).data.revision, 1);
 const push = await userApi({ action: "push", baseRevision: 1, payload: { calendarData: {}, theme: "system" } });
 assert.equal(push.status, 200, "authorized Edge push");
 assert.equal(push.data.revision, 2);
+const staleUser = await userApi({ action: "push", baseRevision: 1, payload: { calendarData: {}, theme: "dark" } });
+assert.equal(staleUser.status, 409);
+assert.equal(staleUser.data.payload.theme, "system");
+const legacyUser = (body) => request("/functions/v1/crest-api", { token, body });
+assert.equal((await legacyUser({ action: "push", baseRevision: 1, payload: { calendarData: {} } })).status, 409);
+assert.equal((await legacyUser({ action: "push", baseRevision: 2, payload: { unknownField: true } })).status, 400);
+const migrateLegacy = (baseRevision) => legacyUser({ action: "push", baseRevision, legacyCode, payload: { calendarData: {} } });
+assert.equal((await migrateLegacy(1)).data.code, "REVISION_CONFLICT");
+const migrated = await migrateLegacy(2);
+assert.equal(migrated.status, 200);
+assert.equal(migrated.data.revision, 3);
+assert.equal((await migrateLegacy(3)).data.code, "LEGACY_ALREADY_IMPORTED");
+assert.equal((await userApi({ action: "pull" })).data.revision, 3);
 const create = await request("/rest/v1/rpc/crest_create_agent", {
   token, body: { p_name: "Test", p_mode: "confirm", p_scopes: ["schedule.read", "task.create"] }
 });

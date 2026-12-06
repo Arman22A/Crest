@@ -28,7 +28,9 @@ separately. Browser verification confirmed zero requests to production Supabase.
 
 1. Verify the last CI run and the sanitized data round-trip. Keep a recoverable
    production export and check its contents and IDs before rollout.
-2. Apply only the three Crest 2.0 SQL migrations. Production migration versions
+2. Plan the four Crest 2.0 SQL migrations as a coordinated rollout with the
+   Edge gateways; the write guard removes the old browser write RPC grant.
+   Production migration versions
    for the V1 security baseline differ from local filenames.
 3. Configure Auth and Passkey for the deployed hostname. Verify owner access
    first, then deploy the updated user Edge Function and the separate agent

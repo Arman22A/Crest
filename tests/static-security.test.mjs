@@ -8,7 +8,7 @@ const read = (path) => readFileSync(join(root, path), "utf8");
 
 test("client and Edge sources contain no private key material", () => {
   const files = [
-    "index.html", "script.js", "settings.js", "sw.js",
+    "index.html", "script.js", "settings.js", "progress-sync.js", "sw.js",
     "supabase/functions/crest-api/index.ts",
     "supabase/functions/crest-user-api/index.ts",
     "supabase/functions/crest-agent-api/index.ts",
@@ -30,6 +30,7 @@ test("the four primary pages and their local settings assets are available offli
     assert.ok(read(match[1]).length > 100, match[1]);
   }
   assert.match(worker, /settings\.js\?v=/);
+  assert.match(worker, /progress-sync\.js\?v=/);
   assert.match(html, /id="settingsSpace" class="organizer-page"/);
   assert.doesNotMatch(html, /https:\/\/www\.figma\.com\/api\/mcp\/asset\//);
 });

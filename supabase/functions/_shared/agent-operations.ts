@@ -124,6 +124,7 @@ export function executeAgentAction(original: Json, action: string, args: Json, n
     if (action === "task.create" || action === "task.edit") {
       const task = action === "task.create" ? { id: crypto.randomUUID(), type: "work", createdAt: now } : source.tasks[index];
       for (const field of editable) if (Object.hasOwn(args, field)) task[field] = args[field];
+      task.updatedAt = now;
       if (action === "task.create") source.tasks.push(task);
       result.id = task.id;
     } else if (action === "task.complete") {
@@ -150,6 +151,7 @@ export function executeAgentAction(original: Json, action: string, args: Json, n
       const target = plan(args.to);
       if (target.tasks.some((task: Json) => task.id === args.id)) throw conflict();
       const task = source.tasks.splice(index, 1)[0];
+      task.updatedAt = now;
       target.tasks.push(task);
       target.updatedAt = now;
       const old = store.entries[args.date];

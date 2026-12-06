@@ -62,7 +62,9 @@ test("moving a completed task into the past preserves its identity and both days
   const { task, plans, entries, context, run, saves } = fixture();
   run();
   assert.equal(plans["2026-12-06"].tasks.length, 0);
-  assert.deepEqual({ ...plans["2026-11-30"].tasks[0] }, task);
+  const { updatedAt, ...moved } = plans["2026-11-30"].tasks[0];
+  assert.ok(Number.isFinite(Date.parse(updatedAt)));
+  assert.deepEqual({ ...moved }, task);
   assert.equal(entries["2026-12-06"].tasks.original, undefined);
   assert.equal(entries["2026-11-30"].tasks.original, true);
   assert.equal(entries["2026-12-06"].notes, "Source notes");
