@@ -49,7 +49,10 @@ async function dispatch(hash: string, body: Record<string, unknown>) {
   const { data: access, error } = await rpc.rpc("crest_agent_begin", params);
   if (error) throw new Error("Agent access service failed");
   if (!access) throw new HttpError(401, "AUTH_REQUIRED", "Agent key invalid or revoked");
-  if (access.error) throw new HttpError(access.error === "RATE_LIMITED" ? 429 : 403, access.error, "Agent action denied");
+  if (access.error) {
+    const status = access.error === "RATE_LIMITED" ? 429 : access.error === "STALE_PROPOSAL" ? 409 : 403;
+    throw new HttpError(status, access.error, "Agent action denied");
+  }
   if (access.proposal_id) return { status: "pending", proposal_id: access.proposal_id };
   if (!access.payload) throw new HttpError(404, "NO_PROGRESS", "No Crest progress found");
   const { result, payload } = executeAgentAction(access.payload, action, args);

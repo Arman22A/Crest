@@ -2841,10 +2841,16 @@
     organizerSearch.innerHTML = `<form method="dialog" class="organizer-dialog-head"><h2>Поиск</h2>
       <button class="icon-button" aria-label="Закрыть">×</button></form>
       <input class="organizer-search-input" type="search" aria-label="Поиск" placeholder="Поиск" autofocus>
+      <div class="organizer-search-filters" role="group" aria-label="Тип результатов">
+        <button type="button" class="secondary-button compact-button" data-search-kind="all" aria-pressed="true">Все</button>
+        <button type="button" class="secondary-button compact-button" data-search-kind="tasks" aria-pressed="false">Дела</button>
+        <button type="button" class="secondary-button compact-button" data-search-kind="habits" aria-pressed="false">Привычки</button>
+      </div>
       <div class="organizer-search-results"></div>`;
     organizerSearch.showModal();
     const input = organizerSearch.querySelector("input");
-    input.oninput = () => {
+    let kind = "all";
+    const render = () => {
       const query = input.value.trim().toLocaleLowerCase("ru");
       const results = organizerSearch.querySelector(".organizer-search-results");
       results.replaceChildren();
@@ -2863,7 +2869,7 @@
         button.onclick = () => { organizerSearch.close(); action(); };
         results.appendChild(button);
       };
-      for (const key of Array.from(keys).sort().reverse()) {
+      for (const key of kind === "habits" ? [] : Array.from(keys).sort().reverse()) {
         for (const { task } of agendaRows(key, { includeRestHidden: true })) {
           const type = taskTypeById(task.type).name;
           if (matches(`${task.title} ${task.meta || ""} ${type}`)) {
@@ -2873,13 +2879,23 @@
         }
         if (results.childElementCount >= 100) break;
       }
-      for (const habit of allHabits().filter((item) => matches(item.name))) {
+      for (const habit of kind === "tasks" ? [] : allHabits().filter((item) => matches(item.name))) {
         add(habit.name, habit.archivedAt ? "Привычка в архиве" : "Привычка", () => {
           openedHabitId = habit.id; habitHistoryDate = formatKey(today); showOrganizerPage("habits");
         });
       }
       if (!results.childElementCount) results.textContent = "Ничего не найдено";
     };
+    input.addEventListener("input", render);
+    organizerSearch.querySelectorAll("[data-search-kind]").forEach((button) => {
+      button.onclick = () => {
+        kind = button.dataset.searchKind;
+        organizerSearch.querySelectorAll("[data-search-kind]").forEach((item) => {
+          item.setAttribute("aria-pressed", String(item === button));
+        });
+        render();
+      };
+    });
   }
 
   function haptic() {
@@ -4471,7 +4487,7 @@
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("sw.js?v=2.0-dev.5").then((registration) => registration.update()).catch(() => {});
+      navigator.serviceWorker.register("sw.js?v=2.0-dev.6").then((registration) => registration.update()).catch(() => {});
     });
   }
 })();

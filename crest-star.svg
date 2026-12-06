@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160">
+  <defs>
+    <linearGradient id="gradient" x2="1" y2="1">
+      <stop offset="0" stop-color="#006ebc"/>
+      <stop offset="1" stop-color="#db0004"/>
+    </linearGradient>
+    <path id="arm" d="M80 23 Q87 59 112 67 Q96 68 80 80 Q64 68 48 67 Q73 59 80 23Z"/>
+  </defs>
+  <g fill="none" stroke="url(#gradient)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+    <use href="#arm"/>
+    <use href="#arm" transform="rotate(90 80 80)"/>
+    <use href="#arm" transform="rotate(180 80 80)"/>
+    <use href="#arm" transform="rotate(270 80 80)"/>
+  </g>
+</svg>

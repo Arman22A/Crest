@@ -1,17 +1,17 @@
-const cacheName = "crest-v2.0-dev.5";
+const cacheName = "crest-v2.0-dev.6";
 const vapidPublicKey = "BA1j44cNJV6QoirknYZOiFPQaLiygwxyVmRbaFCcIm3V5lFmTeM-S1SgctoZXNNR5makhB7ip44OcXjDXNMeRQc";
 const assets = [
   "./",
   "./index.html",
-  "./styles.css?v=2.0-dev.5",
+  "./styles.css?v=2.0-dev.6",
   "./vendor/supabase-2.110.3.js?v=30",
-  "./organizer.js?v=2.0-dev.5",
-  "./script.js?v=2.0-dev.5",
-  "./manifest.webmanifest?v=30",
-  "./icon.ico?v=30",
-  "./icon-192.png",
-  "./icon-512.png",
-  "./apple-touch-icon.png?v=30"
+  "./organizer.js?v=2.0-dev.6",
+  "./script.js?v=2.0-dev.6",
+  "./manifest.webmanifest?v=2",
+  "./crest-star.svg",
+  "./icon-192.png?v=2",
+  "./icon-512.png?v=2",
+  "./apple-touch-icon.png?v=2"
 ];
 
 self.addEventListener("install", (event) => {
@@ -49,8 +49,8 @@ self.addEventListener("push", (event) => {
   const incompleteCount = Number(payload.incompleteCount) || 0;
   const options = {
     body: payload.body || "Открой Crest и проверь задачи на сегодня.",
-    icon: "./icon-192.png",
-    badge: "./icon-192.png",
+    icon: "./icon-192.png?v=2",
+    badge: "./icon-192.png?v=2",
     tag: payload.tag || "crest-reminder",
     renotify: true,
     data: {

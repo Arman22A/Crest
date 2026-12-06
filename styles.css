@@ -2914,6 +2914,8 @@ html[data-theme="dark"] {
 .organizer-search { margin: 0; width: 100%; max-width: none; height: 100%; max-height: none; border: 0; border-radius: 0; }
 .organizer-search > * { width: min(650px, 100%); margin-inline: auto; }
 .organizer-search-input { display: block; margin-bottom: 12px; }
+.organizer-search-filters { display: flex; flex-wrap: wrap; gap: 5px; }
+.organizer-search-filters [aria-pressed="true"] { border-color: var(--accent); background: var(--blue-soft); color: var(--blue); }
 .organizer-search-results { display: grid; }
 .organizer-search-results button { display: grid; gap: 3px; color: var(--ink); text-align: start; padding: 10px 0;
   border: 0; border-bottom: 1px solid var(--line); background: transparent; font: inherit; cursor: pointer; }

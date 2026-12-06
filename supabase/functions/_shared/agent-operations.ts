@@ -4,7 +4,7 @@ type Json = Record<string, any>;
 const reads = new Set(["schedule.read", "analytics.read"]);
 const operations = new Set([...reads, "task.create", "task.edit", "task.move", "task.delete",
   "task.complete", "habit.manage", "rest.manage"]);
-const dateRE = /^\d{4}-\d{2}-\d{2}$/;
+const dateRE = /^[1-9]\d{3}-\d{2}-\d{2}$/;
 const idRE = /^[A-Za-z0-9:_-]{1,128}$/;
 const uuidRE = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const invalid = () => new HttpError(400, "INVALID_ARGUMENT", "Invalid arguments");
@@ -51,6 +51,12 @@ export function parseAgentRequest(body: Json) {
     if (args.calendar !== undefined) key(args.calendar, idRE);
     if (action !== "task.create") key(args.id, idRE);
     if (action === "task.create" && (typeof args.title !== "string" || !args.title.trim())) throw invalid();
+    if (args.title !== undefined && (typeof args.title !== "string" || !args.title.trim() || args.title.length > 160)) throw invalid();
+    if (args.meta !== undefined && (typeof args.meta !== "string" || args.meta.length > 1500)) throw invalid();
+    if (args.type !== undefined) key(args.type, idRE);
+    if (args.habitId !== undefined) key(args.habitId, idRE);
+    for (const time of [args.startTime, args.endTime]) if (time !== undefined && time !== "") key(time, /^([01]\d|2[0-3]):[0-5]\d$/);
+    if (args.challenge !== undefined && typeof args.challenge !== "boolean") throw invalid();
     if (action === "task.move") date(args.to);
     if (action === "task.complete" && typeof args.done !== "boolean") throw invalid();
   } else if (action === "habit.manage") {

@@ -75,4 +75,16 @@ const backup = await request("/rest/v1/rpc/crest_create_backup", { token, body: 
 assert.equal(backup.status, 200);
 const restored = await request("/rest/v1/rpc/crest_read_backup", { token, body: { p_id: backup.data } });
 assert.equal(restored.data.calendarData.tasks.dayPlans[args.date].tasks[0].title, args.title);
+const nextArgs = { ...args, title: "Needs a fresh approval" };
+const next = await agentApi({ action: "task.create", args: nextArgs });
+assert.equal(next.data.status, "pending");
+assert.equal((await request("/rest/v1/rpc/crest_review_proposal", {
+  token, body: { p_id: next.data.proposal_id, p_approve: true }
+})).data, true);
+const current = (await userApi({ action: "pull" })).data;
+assert.equal((await userApi({ action: "push", baseRevision: current.revision,
+  payload: { ...current.payload, theme: "dark" } })).status, 200);
+const stale = await agentApi({ action: "task.create", args: nextArgs, proposal_id: next.data.proposal_id });
+assert.equal(stale.status, 409);
+assert.equal(stale.data.code, "STALE_PROPOSAL");
 console.log("Isolated Supabase Auth, Edge sync, agent MCP/approval/replay, and backup round-trip passed.");

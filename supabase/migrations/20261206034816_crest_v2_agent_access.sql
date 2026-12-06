@@ -20,6 +20,7 @@ create table private.crest_agent_proposals (
   agent_id uuid not null references private.crest_agents(id) on delete cascade,
   action text not null,
   args jsonb not null,
+  base_revision bigint not null check (base_revision >= 0),
   status text not null default 'pending' check (status in ('pending', 'approved', 'applied', 'rejected')),
   expires_at timestamptz not null default (now() + interval '30 minutes')
 );
@@ -103,13 +104,16 @@ begin
     insert into private.crest_agent_log(agent_id,action,outcome) values(a.id,p_scope,'denied');
     return jsonb_build_object('error','SCOPE_DENIED');
   end if;
+  select p.payload,p.revision into payload,revision from public.progress_sync p where p.user_id=a.user_id;
+  if payload is null then return jsonb_build_object('error','NO_PROGRESS'); end if;
   if a.mode='confirm' and p_scope not in ('schedule.read','analytics.read') then
     if p_proposal is null then
       delete from private.crest_agent_proposals where agent_id=a.id and expires_at<=now();
       if (select count(*) from private.crest_agent_proposals where agent_id=a.id and status in ('pending','approved'))>=25 then
         return jsonb_build_object('error','TOO_MANY_PROPOSALS');
       end if;
-      insert into private.crest_agent_proposals(agent_id,action,args) values(a.id,p_scope,p_args) returning id into plan_id;
+      insert into private.crest_agent_proposals(agent_id,action,args,base_revision)
+      values(a.id,p_scope,p_args,revision) returning id into plan_id;
       insert into private.crest_agent_log(agent_id,action,outcome) values(a.id,p_scope,'pending');
       return jsonb_build_object('proposal_id',plan_id);
     end if;
@@ -117,8 +121,10 @@ begin
       and action=p_scope and args=p_args and status='approved' and expires_at>now()) then
       return jsonb_build_object('error','APPROVAL_REQUIRED');
     end if;
+    if not exists(select 1 from private.crest_agent_proposals where id=p_proposal and base_revision=revision) then
+      return jsonb_build_object('error','STALE_PROPOSAL');
+    end if;
   end if;
-  select p.payload,p.revision into payload,revision from public.progress_sync p where p.user_id=a.user_id;
   insert into private.crest_agent_log(agent_id,action,outcome) values(a.id,p_scope,'accepted');
   return jsonb_build_object('payload',payload,'revision',revision);
 end;
@@ -131,7 +137,8 @@ begin
   select * into a from private.crest_agents where token_hash=p_hash and revoked_at is null for update;
   if not found or a.mode='observe' or not (p_scope=any(a.scopes)) then return false; end if;
   if a.mode='confirm' and not exists(select 1 from private.crest_agent_proposals where id=p_proposal
-    and agent_id=a.id and action=p_scope and args=p_args and status='approved' and expires_at>now()) then return false; end if;
+    and agent_id=a.id and action=p_scope and args=p_args and base_revision=p_revision
+    and status='approved' and expires_at>now()) then return false; end if;
   update public.progress_sync set payload=p_payload,revision=revision+1,updated_at=clock_timestamp()
     where user_id=a.user_id and revision=p_revision;
   if not found then return false; end if;
