@@ -26,6 +26,8 @@ try {
     create function extensions.gen_random_bytes(integer) returns bytea language sql as $$select decode(repeat('ab',$1),'hex')$$;
     create function extensions.digest(text,text) returns bytea language sql as $$select sha256(convert_to($1,'UTF8'))$$;
     create table private.crest_app_owners(user_id uuid primary key);
+    create function private.is_crest_owner() returns boolean language sql as $$
+      select exists(select 1 from private.crest_app_owners where user_id=auth.uid()) $$;
     create table public.progress_sync(sync_id text primary key,user_id uuid unique,payload jsonb,revision bigint,updated_at timestamptz);
     create table public.push_subscriptions(sync_id text,user_id uuid,updated_at timestamptz);
     create function public.crest_push_progress(bigint,jsonb) returns bool language sql as $$select true$$;
@@ -40,6 +42,7 @@ try {
     await db.exec(readFileSync(new URL(`../supabase/migrations/${migration}.sql`, import.meta.url), "utf8"));
   }
   await db.exec(`select private.crest_capture_backups(); select set_config('crest.uid','${owner}',false); set role authenticated;`);
+  assert.equal(await scalar("select public.crest_is_owner() as value"), true);
   assert.equal((await db.query("select * from public.crest_list_backups()")).rows.length, 3);
   const backup = await scalar("select public.crest_create_backup() as value");
   await assert.rejects(() => db.query("update public.progress_sync set payload='{}'"), /permission denied/);
@@ -100,6 +103,7 @@ try {
   await db.exec("reset role; set role service_role");
   assert.equal(await transport("mcp"), false);
   await db.exec(`reset role; select set_config('crest.uid','${other}',false); set role authenticated`);
+  assert.equal(await scalar("select public.crest_is_owner() as value"), false);
   assert.equal((await db.query("select * from public.crest_list_backups()")).rows.length, 0);
   assert.equal((await db.query("select * from public.crest_list_devices()")).rows.length, 0);
   assert.equal(await scalar("select public.crest_read_settings() as value"), null);

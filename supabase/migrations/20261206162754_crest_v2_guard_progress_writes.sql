@@ -2,6 +2,14 @@ revoke insert, update, delete on public.progress_sync from public, anon, authent
 drop policy if exists progress_sync_owner_insert on public.progress_sync;
 drop policy if exists progress_sync_owner_update on public.progress_sync;
 revoke execute on function public.crest_push_progress(bigint, jsonb) from public, anon, authenticated;
+grant select on public.progress_sync to service_role;
+
+create function public.crest_is_owner() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select private.is_crest_owner();
+$$;
+revoke all on function public.crest_is_owner() from public, anon;
+grant execute on function public.crest_is_owner() to authenticated;
 
 create table private.crest_legacy_progress_claims (
   sync_id text primary key references public.progress_sync(sync_id),
