@@ -333,6 +333,9 @@
     function renderData() {
       const body = () => row("Синхронизация", { subtitle: app.localPreview ? "Данные только на этом устройстве" : app.syncStatus(),
         action: app.account() ? "syncNow" : undefined, trailing: app.account() ? glyph("history") : "" })
+        + (app.account() && app.syncConflict() ? row("Загрузить облачную версию", {
+          subtitle: "Текущие записи останутся в отдельной локальной копии", icon: "history", action: "resolveSyncConflict"
+        }) : "")
         + section("Резервное копирование")
         + (prefs ? toggle("Автоматические копии", prefs.backup_enabled ? "Включены" : "Выключены", "backup", prefs.backup_enabled, "data")
           + row("Периодичность", { action: "go:frequency", trailing: `<span class="settings-value">${frequencies.find(([id]) => id === prefs.backup_frequency)?.[1] || ""}${glyph("chevron")}</span>` })
@@ -499,6 +502,9 @@
         if (current()) status(app.syncStatus());
       }
       else if (action === "syncNow") { await app.sync(); if (current()) change("data", { focus: false }); }
+      else if (action === "resolveSyncConflict") {
+        if (await app.resolveSyncConflict() && current()) change("data", { focus: false, message: app.syncStatus() });
+      }
       else if (action === "frequency") {
         await patchPrefs({ backup_frequency: arg });
         if (current()) change("data");

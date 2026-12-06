@@ -6,17 +6,15 @@
     typeof b === "object" && Array.isArray(a) === Array.isArray(b) &&
     Object.keys(a).length === Object.keys(b).length &&
     Object.keys(a).every((key) => Object.hasOwn(b, key) && equal(a[key], b[key])));
-  const stamp = (value) => Date.parse(value || "") || 0;
-  const preferLocal = (server, local) => stamp(local) > stamp(server);
-  const choose = (base, server, local, newerLocal) => equal(local, base) ? server
-    : equal(server, base) || equal(server, local) || newerLocal ? local : server;
+  const choose = (base, server, local) => equal(local, base) ? server
+    : equal(server, base) ? local : server;
   const put = (object, key, value) => {
     if (value !== undefined) Object.defineProperty(object, key, { value, enumerable: true, writable: true, configurable: true });
   };
-  function fields(base, server, local, newerLocal, excluded = []) {
+  function fields(base, server, local, excluded = []) {
     const result = {};
     for (const key of keys(server, local, base)) {
-      if (!excluded.includes(key)) put(result, key, choose(own(base, key), own(server, key), own(local, key), newerLocal));
+      if (!excluded.includes(key)) put(result, key, choose(own(base, key), own(server, key), own(local, key)));
     }
     return result;
   }
@@ -25,15 +23,14 @@
     for (const key of keys(server, local, base)) {
       const b = own(base, key), s = own(server, key), l = own(local, key);
       if (b !== undefined && (s === undefined || l === undefined)) continue;
-      put(result, key, choose(b, s, l, preferLocal(s?.updatedAt, l?.updatedAt)));
+      put(result, key, choose(b, s, l));
     }
     return result;
   }
   function taskRows(store) {
     return Object.entries(map(store?.dayPlans)).flatMap(([date, plan]) =>
       (Array.isArray(plan?.tasks) ? plan.tasks : []).map((task) => ({
-        date, task, time: task.updatedAt || plan.updatedAt, mark: store.entries?.[date]?.tasks?.[task.id],
-        markTime: store.entries?.[date]?.updatedAt
+        date, task, mark: store.entries?.[date]?.tasks?.[task.id]
       })));
   }
   function rowIndex(rows) {
@@ -66,10 +63,8 @@
       for (const date of keys(b, s, l)) {
         const remote = s?.[date], localDay = l?.[date];
         if (!remote && !localDay) continue;
-        const latestLocal = preferLocal(remote?.updatedAt, localDay?.updatedAt);
-        const value = fields(b?.[date], remote, localDay, latestLocal, ["tasks", "updatedAt"]);
-        put(value, "updatedAt", latestLocal ? localDay?.updatedAt : remote?.updatedAt || localDay?.updatedAt);
-        value.tasks = name === "entries" ? fields(b?.[date]?.tasks, remote?.tasks, localDay?.tasks, latestLocal) : [];
+        const value = fields(b?.[date], remote, localDay, ["tasks"]);
+        value.tasks = name === "entries" ? fields(b?.[date]?.tasks, remote?.tasks, localDay?.tasks) : [];
         put(output, date, value);
       }
     };
@@ -83,13 +78,11 @@
       for (const row of [...prior, ...remote, ...own]) if (entries[row.date]) delete entries[row.date].tasks[id];
       const add = (before, left, right) => {
         if (before && (!left || !right)) return; // A confirmed occurrence removed on either side stays deleted.
-        const localWins = preferLocal(left?.time, right?.time);
-        const date = choose(before?.date, left?.date, right?.date, localWins);
-        const task = fields(before?.task, left?.task, right?.task, localWins, ["updatedAt"]);
-        put(task, "updatedAt", localWins ? right?.task.updatedAt : left?.task.updatedAt || right?.task.updatedAt);
+        const date = choose(before?.date, left?.date, right?.date);
+        const task = fields(before?.task, left?.task, right?.task);
         plans[date] ||= { tasks: [] };
         plans[date].tasks.push(task);
-        const mark = choose(before?.mark, left?.mark, right?.mark, preferLocal(left?.markTime, right?.markTime));
+        const mark = choose(before?.mark, left?.mark, right?.mark);
         if (mark !== undefined) {
           entries[date] ||= { tasks: {} };
           put(entries[date].tasks, id, mark);
@@ -108,8 +101,7 @@
       }
       plan.tasks.sort((a, b) => (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity));
     }
-    const result = fields(base, server, local, preferLocal(server?.updatedAt, local?.updatedAt), ["dayPlans", "entries", "updatedAt"]);
-    put(result, "updatedAt", preferLocal(server?.updatedAt, local?.updatedAt) ? local?.updatedAt : server?.updatedAt || local?.updatedAt);
+    const result = fields(base, server, local, ["dayPlans", "entries"]);
     return { ...result, dayPlans: plans, entries };
   }
   function mergeCalendarData(base, server, local, onMove) {
@@ -122,35 +114,27 @@
     return result;
   }
   const recordKeys = ["habitsV2", "habitMarksV2", "restV2"];
-  const sectionTimes = {
-    goals: "goalsUpdatedAt", profileName: "profileUpdatedAt", profilePhoto: "profileUpdatedAt",
-    profilePhotoVersion: "profileUpdatedAt", theme: "themeUpdatedAt", accent: "accentUpdatedAt", haptics: "hapticsUpdatedAt",
-    calendars: "calendarsUpdatedAt", taskTypes: "taskTypesUpdatedAt", activeCalendarId: "activeCalendarUpdatedAt",
-    contentStudio: "contentStudioUpdatedAt", reminderMorning: "reminderUpdatedAt", reminderEvening: "reminderUpdatedAt",
-    reminderTimezone: "reminderUpdatedAt", notificationPrivacy: "reminderUpdatedAt"
-  };
   function merge(base = {}, server = {}, local = {}) {
     const result = {};
     const moves = [];
     for (const key of keys(base, server, local)) {
-      const clock = own(sectionTimes, key) || "localUpdatedAt";
       if (key === "calendarData") put(result, key, mergeCalendarData(base[key], server[key], local[key],
         (...move) => moves.push(move)));
       else if (recordKeys.includes(key)) put(result, key, records(base[key], server[key], local[key]));
       else if (key === "dayPlans") put(result, key, mergeStore({ dayPlans: base[key] }, { dayPlans: server[key] }, { dayPlans: local[key] }).dayPlans);
-      else put(result, key, choose(own(base, key), own(server, key), own(local, key), preferLocal(server[clock], local[clock])));
+      else put(result, key, choose(own(base, key), own(server, key), own(local, key)));
     }
     for (const [id, before, left, right, date] of moves) {
       const read = (state, row) => state.habitMarksV2?.[`${id}:${row.date}`];
       const b = read(base, before), s = read(server, left), l = read(local, right);
       if (!b && !s && !l) continue;
-      const newerLocal = preferLocal(s?.updatedAt, l?.updatedAt);
-      const value = choose(b?.value, s?.value ?? (left.date !== before.date ? b?.value : undefined),
-        l?.value ?? (right.date !== before.date ? b?.value : undefined), newerLocal);
+      const sourceMark = (mark, row) => mark?.value ?? (row.date !== before.date ? b?.value : undefined);
+      const serverValue = sourceMark(s, left), localValue = sourceMark(l, right);
+      const value = choose(b?.value, serverValue, localValue);
       if (value === undefined) continue;
       result.habitMarksV2 ||= {};
       const destination = `${id}:${date}`;
-      const updatedAt = (newerLocal ? l?.updatedAt : s?.updatedAt) || b?.updatedAt;
+      const updatedAt = (value === serverValue ? s?.updatedAt : l?.updatedAt) || b?.updatedAt;
       put(result.habitMarksV2, destination, { ...result.habitMarksV2[destination], habitId: id, date, value, updatedAt });
       const sourceDate = before.date;
       const sourceKey = `${id}:${sourceDate}`;
@@ -162,5 +146,13 @@
     }
     return result;
   }
-  globalThis.CrestProgressSync = { merge, equal };
+  function mergeTab(base, disk, draft) {
+    const snapshot = ({ localSync, cloudRevision, cloudUpdatedAt, ...progress }) => progress;
+    const merged = merge(snapshot(base), snapshot(disk), snapshot(draft));
+    merged.cloudRevision = disk.cloudRevision;
+    merged.cloudUpdatedAt = disk.cloudUpdatedAt;
+    if (disk.localSync) merged.localSync = disk.localSync;
+    return merged;
+  }
+  globalThis.CrestProgressSync = { merge, equal, mergeTab };
 })();

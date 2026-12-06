@@ -12,18 +12,37 @@ const checkpoint = "2026-07-14T09:00:00Z";
 const date = "2026-07-14";
 const userKey = "crest-user-test";
 const task = (id, patch = {}) => ({ id, title: id, type: "work", meta: "notes", ...patch });
+const locksPerDisk = new WeakMap();
+
+function sharedLocks(disk) {
+  if (!locksPerDisk.has(disk)) {
+    const queues = new Map();
+    locksPerDisk.set(disk, { request(name, options, action) {
+      if (typeof options === "function") [action, options] = [options, {}];
+      const current = queues.get(name);
+      if (current && options.ifAvailable) return Promise.resolve(action(null));
+      const next = (current || Promise.resolve()).then(() => action({ name }));
+      const tail = next.catch(() => {});
+      queues.set(name, tail);
+      return next.finally(() => { if (queues.get(name) === tail) queues.delete(name); });
+    } });
+  }
+  return locksPerDisk.get(disk);
+}
 
 function harness(disk, rpc, { preview = false } = {}) {
-  const state = JSON.parse(disk.get(userKey) || "{}");
+  const sharedProgressText = disk.get(userKey) ?? null;
+  const state = JSON.parse(sharedProgressText || "{}");
   let busy, status;
   const noop = () => {};
   const context = {
-    state, storageKey: userKey, bootstrapUserId: "test", localPreview: preview,
+    state, storageKey: userKey, bootstrapUserId: preview ? null : "test", localPreview: preview,
+    navigator: { locks: sharedLocks(disk) }, sharedProgressText, tabSnapshot: structuredClone(state),
     progressSync: globalThis.CrestProgressSync, structuredClone, calendarBlue: "#286fb4",
     today: new Date(date + "T12:00:00Z"), selectedKey: date, organizerPage: "calendar", activeModal: null,
     isCloudBusy: false, isApplyingCloud: false, cloudSaveTimer: null, cloudPullTimer: null, notesCloudSaveTimer: null,
     plannedDays: [{ key: date, tasks: [task("starter")], focus: "starter", date: new Date(date + "T12:00:00Z") }],
-    localStorage: { setItem: (key, value) => disk.set(key, value), getItem: (key) => disk.get(key) },
+    localStorage: { setItem: (key, value) => disk.set(key, value), getItem: (key) => disk.get(key) ?? null },
     getSyncSettings: () => ({ userId: "test" }), cloudRequest: rpc, buildReminderDays: () => ({}),
     setSyncBusy: (value) => { busy = value; }, setSyncStatus: (value) => { status = value; },
     setTimeout: () => 1, setInterval: () => 1, clearTimeout: noop, clearInterval: noop,
@@ -44,10 +63,11 @@ function harness(disk, rpc, { preview = false } = {}) {
     slice("organizerBackupPayload", "openOrganizerBackups"),
     source.slice(source.indexOf("  async function restoreOrganizerBackup("), source.indexOf("  function exportOrganizerCsv(")),
     source.slice(asyncStart, source.indexOf("  async function cloudRequest(")),
-    slice("saveState", "formatDate"),
-    "({ migrateState, pushCloudState, pullCloudState, saveState, restoreOrganizerBackup, organizerBackupPayload, exportProgressState })"
+    slice("readStoredState", "formatDate"),
+    "({ migrateState, pushCloudState, pullCloudState, saveState, restoreOrganizerBackup, organizerBackupPayload, exportProgressState, readSharedProgress, resolveSyncConflict, readOrganizerBackups })"
   ].join("\n"), context);
-  api.migrateState();
+  api.migrateState({ persist: preview });
+  context.tabSnapshot = structuredClone(state);
   return { ...api, state, status: () => status, busy: () => busy };
 }
 
@@ -114,15 +134,15 @@ test("offline edit survives closing and reopening and reaches another device aft
   await a.pullCloudState(); await b.pullCloudState();
   online = false;
   a.state.calendarData.tasks.dayPlans[date].tasks.push(task("offline-A"));
-  a.saveState();
+  await a.saveState();
   assert.equal(await a.pushCloudState({ auto: true }), false);
   a = harness(diskA, network);
   assert.equal(a.state.localSync.pending, true);
   assert.ok(a.state.calendarData.tasks.dayPlans[date].tasks.some(({ id }) => id === "offline-A"));
   b.state.calendarData.tasks.dayPlans[date].tasks.push(task("online-B"));
-  b.saveState(); assert.equal(await b.pushCloudState(), true);
+  await b.saveState(); assert.equal(await b.pushCloudState(), true);
   online = true;
-  assert.equal(await a.pullCloudState({ auto: true }), true);
+  assert.equal(await a.pullCloudState({ auto: true }), true, a.status());
   assert.equal(a.state.localSync.pending, false);
   assert.equal(JSON.parse(diskA.get(userKey)).localSync.pending, false);
   assert.equal("localSync" in a.exportProgressState(), false);
@@ -147,7 +167,7 @@ test("an edit made before the first request reports success remains pending for 
   a = harness(new Map(), server);
   await a.pullCloudState();
   a.state.calendarData.tasks.dayPlans[date].tasks.push(task("before-request"));
-  a.saveState();
+  await a.saveState();
   assert.equal(await a.pushCloudState(), false);
   assert.equal(a.state.localSync.pending, true);
   assert.equal(await a.pushCloudState(), true);
@@ -171,13 +191,85 @@ test("lost acknowledgement is reconciled after restart without resurrecting a la
   let a = harness(disk, network);
   await a.pullCloudState();
   a.state.calendarData.tasks.dayPlans[date].tasks.push(task("temporary"));
-  a.saveState();
+  await a.saveState();
   assert.equal(await a.pushCloudState(), false);
   assert.ok((await server("pull")).payload.calendarData.tasks.dayPlans[date].tasks.some(({ id }) => id === "temporary"));
   a = harness(disk, network);
   a.state.calendarData.tasks.dayPlans[date].tasks.pop();
-  a.saveState();
-  assert.equal(await a.pullCloudState(), true);
+  await a.saveState();
+  assert.equal(await a.pullCloudState(), true, a.status());
   assert.deepEqual((await server("pull")).payload.calendarData.tasks.dayPlans[date].tasks.map(({ id }) => id), ["work"]);
   assert.equal(a.state.localSync.pending, false);
+});
+
+test("two tabs on the same origin preserve add, complete, move and delete from stale views", async () => {
+  const next = "2026-07-15";
+  const normalized = harness(new Map([[userKey, JSON.stringify(v1())]]), null, { preview: true }).exportProgressState();
+  normalized.calendarData.tasks.dayPlans[date].tasks.push(task("move"), task("remove"));
+  const server = rpcServer(normalized);
+  const disk = new Map();
+  const a = harness(disk, server);
+  await a.pullCloudState();
+  const b = harness(disk, server);
+  const aStore = a.state.calendarData.tasks, bStore = b.state.calendarData.tasks;
+  aStore.dayPlans[date].tasks.push(task("tab-A"));
+  aStore.entries[date].tasks.move = true;
+  bStore.dayPlans[date].tasks.push(task("tab-B"));
+  const moving = bStore.dayPlans[date].tasks.find(({ id }) => id === "move");
+  bStore.dayPlans[date].tasks = bStore.dayPlans[date].tasks.filter(({ id }) => !["move", "remove"].includes(id));
+  bStore.dayPlans[next] = { tasks: [moving], focus: "", updatedAt: checkpoint };
+  await Promise.all([a.saveState(), b.saveState()]);
+  const stored = JSON.parse(disk.get(userKey)).calendarData.tasks;
+  assert.deepEqual(stored.dayPlans[date].tasks.map(({ id }) => id).sort(), ["tab-A", "tab-B", "work"]);
+  assert.equal(stored.dayPlans[next].tasks[0].id, "move");
+  assert.equal(stored.entries[next].tasks.move, true);
+  assert.equal(stored.entries[date].tasks.move, undefined);
+  assert.deepEqual(await Promise.all([a.pushCloudState(), b.pushCloudState()]), [true, true]);
+  const cloud = await server("pull");
+  assert.equal(cloud.revision, 2);
+  assert.deepEqual(cloud.payload.calendarData.tasks, stored);
+  assert.equal(JSON.parse(disk.get(userKey)).calendarData.tasks.entries[next].tasks.move, true);
+});
+
+test("ambiguous acknowledgement after multiple revisions pauses without replay or local loss", async () => {
+  const normalized = harness(new Map([[userKey, JSON.stringify(v1())]]), null, { preview: true }).exportProgressState();
+  const server = rpcServer(normalized);
+  const disk = new Map();
+  const lostResponse = async (...args) => {
+    const result = await server(...args);
+    if (args[0] === "push") throw new Error("Response lost after commit");
+    return result;
+  };
+  let a = harness(disk, lostResponse);
+  await a.pullCloudState();
+  a.state.calendarData.tasks.dayPlans[date].tasks.push(task("old-A"));
+  await a.saveState();
+  assert.equal(await a.pushCloudState(), false);
+  for (const id of ["new-B", "new-C", "new-D"]) {
+    const remote = await server("pull");
+    const plan = remote.payload.calendarData.tasks.dayPlans[date];
+    plan.tasks = plan.tasks.filter((item) => item.id !== "old-A");
+    plan.tasks.push(task(id));
+    await server("push", {}, { baseRevision: remote.revision, payload: remote.payload });
+  }
+  a.state.calendarData.tasks.dayPlans[date].tasks.push(task("unsent-A"));
+  await a.saveState();
+  let attempts = 0;
+  const network = (...args) => { if (args[0] === "push") attempts++; return server(...args); };
+  a = harness(disk, network);
+  assert.equal(await a.pullCloudState(), false);
+  assert.equal(a.state.localSync.conflict?.revision, 5, a.status());
+  assert.match(a.status(), /Синхронизация приостановлена/);
+  a = harness(disk, network);
+  assert.equal(await a.pullCloudState(), false);
+  assert.equal(attempts, 1);
+  const ids = (data) => Array.from(data.calendarData.tasks.dayPlans[date].tasks, ({ id }) => id).sort();
+  assert.deepEqual(ids((await server("pull")).payload), ["new-B", "new-C", "new-D", "work"]);
+  assert.deepEqual(ids(a.exportProgressState()), ["old-A", "unsent-A", "work"]);
+  assert.equal(await a.resolveSyncConflict(), true);
+  assert.equal(a.state.localSync.conflict, undefined);
+  assert.deepEqual(ids(a.exportProgressState()), ["new-B", "new-C", "new-D", "work"]);
+  assert.deepEqual(ids(a.readOrganizerBackups()[0].payload), ["old-A", "unsent-A", "work"]);
+  assert.equal((await server("pull")).revision, 5);
+  assert.equal(attempts, 1);
 });

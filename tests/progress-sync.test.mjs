@@ -27,13 +27,13 @@ test("independent edits on the same day and on separate fields of one task survi
   ]);
 });
 
-test("same-field collision uses newer task time, with server winning ties", () => {
+test("server wins conflicting fields even if the other device clock is ten years ahead", () => {
   const base = make({ [d1]: [task("a")] });
   const server = make({ [d1]: [task("a", { title: "remote", updatedAt: at(11) })] });
-  const local = make({ [d1]: [task("a", { title: "local", updatedAt: at(12) })] });
-  assert.equal(rows(merge(base, server, local), d1)[0].title, "local");
-  local.calendarData.tasks.dayPlans[d1].tasks[0].updatedAt = at(11);
-  assert.equal(rows(merge(base, server, local), d1)[0].title, "remote");
+  const local = make({ [d1]: [task("a", { title: "local", meta: "independent", updatedAt: "2036-12-06T12:00:00Z" })] });
+  const result = rows(merge(base, server, local), d1)[0];
+  assert.equal(result.title, "remote");
+  assert.equal(result.meta, "independent");
 });
 
 test("per-task completion does not overwrite another task mark or its description", () => {
@@ -93,6 +93,6 @@ test("two moves produce one occurrence; repeated legacy IDs on other dates remai
   assert.deepEqual(rows(result, d3), [task("a", { title: "recurring edit" })]);
   const single = make({ [d1]: [task("b")] });
   const result2 = merge(single, make({ [d2]: [task("b")] }, {}, at(11)), make({ [d3]: [task("b")] }, {}, at(12)));
-  assert.deepEqual(rows(result2, d2), []);
-  assert.deepEqual(rows(result2, d3), [task("b")]);
+  assert.deepEqual(rows(result2, d2), [task("b")]);
+  assert.deepEqual(rows(result2, d3), []);
 });

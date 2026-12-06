@@ -5,7 +5,8 @@
   const activeUserStorageKey = "crest-active-user-v1";
   const legacyClaimedStorageKey = "crest-legacy-claimed-v1";
   const localPreview = ["localhost", "127.0.0.1"].includes(window.location.hostname)
-    && new URLSearchParams(window.location.search).has("preview");
+    && (new URLSearchParams(window.location.search).has("preview") ||
+      document.querySelector('meta[name="crest-local-preview"]')?.content === "isolated");
   const bootstrapUserId = localPreview ? null : localStorage.getItem(activeUserStorageKey);
   const storageKey = localPreview ? "crest-2-preview" : bootstrapUserId ? `crest-user-${bootstrapUserId}` : legacyStorageKey;
   const supabaseUrl = "https://bclhwefsswxtqtwzppik.supabase.co";
@@ -23,14 +24,16 @@
   const weekdayNames = ["Воскресенье", "Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота"];
   const monthNames = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
   const calendarMonthNames = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
-  const state = loadState();
+  let sharedProgressText = localStorage.getItem(storageKey);
+  const state = readStoredState(storageKey, sharedProgressText);
   if (typeof state.useStarterTemplate !== "boolean") state.useStarterTemplate = false;
   const progressSync = window.CrestProgressSync;
   let currentSession = null;
   let now = new Date();
   let today = currentDayDate();
   const plannedDays = buildPlannedDays();
-  migrateState();
+  migrateState({ persist: !bootstrapUserId });
+  let tabSnapshot = structuredClone(state);
   const calendarScales = ["day", "week", "month", "quarter", "year", "years"];
   const organizer = window.CrestOrganizer;
   let organizerPage = "calendar";
@@ -306,6 +309,7 @@
     setLock: (value) => { lockSetting.value = value; lockSetting.onchange(); },
     logout: logoutAccount, sync: () => pullCloudState({ pushIfEmpty: true }),
     syncStatus: () => syncStatus.textContent, rpc: organizerRpc,
+    syncConflict: () => Boolean(state.localSync?.conflict), resolveSyncConflict,
     agentUrl: `${supabaseUrl}/functions/v1/crest-agent-api`,
     backupPayload: organizerBackupPayload, validBackup: validOrganizerBackup, localBackups: readOrganizerBackups,
     makeLocalBackup: makeOrganizerBackup, restore: restoreOrganizerBackup,
@@ -427,6 +431,10 @@
   });
 
   window.addEventListener("online", handleAppResume);
+  window.addEventListener("storage", (event) => {
+    if (!bootstrapUserId || event.key !== storageKey || !event.newValue || isCloudBusy) return;
+    void readSharedProgress().catch(reportProgressStorageError);
+  });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") {
       backgroundedAt = Date.now();
@@ -629,7 +637,9 @@
 
     clearTimeout(cloudSaveTimer);
     clearTimeout(notesCloudSaveTimer);
-    localStorage.removeItem(`crest-user-${userId}`);
+    await updateSharedProgress(() => {
+      localStorage.removeItem(`crest-user-${userId}`);
+    }).catch(reportProgressStorageError);
     localStorage.removeItem(activeUserStorageKey);
     if (localStorage.getItem(legacyClaimedStorageKey) === userId) {
       localStorage.removeItem(legacyStorageKey);
@@ -671,7 +681,7 @@
       delete state.notificationEndpoint;
     }
     if (serverRevoked || browserRevoked) {
-      localStorage.setItem(storageKey, JSON.stringify(state));
+      await persistProgress().catch(reportProgressStorageError);
     }
     return options.strict ? serverRevoked && browserRevoked : true;
   }
@@ -3373,26 +3383,34 @@
     if (!makeOrganizerBackup()) throw new Error("Could not save a safety copy");
     if (!localPreview) {
       if (!await pushCloudState()) throw new Error("Could not synchronize current state");
-      const before = exportProgressState();
-      const revision = state.cloudRevision;
-      const syncSettings = getSyncSettings({ silent: true });
-      isCloudBusy = true;
-      setSyncBusy(true);
-      try {
-        if (!await organizerRpc("crest_create_backup")) throw new Error("Could not save a cloud safety copy");
-        const saved = await cloudRequest("push", syncSettings, { baseRevision: revision, payload });
-        if (saved.revision !== revision + 1 || !saved.payload) throw new Error("Missing restore acknowledgement");
-        captureActiveNotesDraft();
-        const current = exportProgressState();
-        const confirmed = normalizeSyncSnapshot(saved.payload);
-        const pending = !progressSync.equal(before, current);
-        applyCloudState(pending ? progressSync.merge(before, confirmed, current) : confirmed,
-          saved.updatedAt, saved.revision, { confirmed, pending });
-      } finally {
-        isCloudBusy = false;
-        setSyncBusy(false);
-        if (state.localSync?.pending) scheduleCloudSave();
-      }
+      const restored = await withProgressCloudLock(async () => {
+        await readSharedProgress();
+        if (state.localSync?.pending) return false;
+        const before = exportProgressState();
+        const revision = state.cloudRevision;
+        const syncSettings = getSyncSettings({ silent: true });
+        isCloudBusy = true;
+        setSyncBusy(true);
+        try {
+          if (!await organizerRpc("crest_create_backup")) throw new Error("Could not save a cloud safety copy");
+          const saved = await cloudRequest("push", syncSettings, { baseRevision: revision, payload });
+          if (saved.revision !== revision + 1 || !saved.payload) throw new Error("Missing restore acknowledgement");
+          captureActiveNotesDraft();
+          const confirmed = normalizeSyncSnapshot(saved.payload);
+          await updateSharedProgress(() => {
+            const current = exportProgressState();
+            const pending = !progressSync.equal(before, current);
+            applyCloudState(pending ? progressSync.merge(before, confirmed, current) : confirmed,
+              saved.updatedAt, saved.revision, { confirmed, pending });
+          });
+          return true;
+        } finally {
+          isCloudBusy = false;
+          setSyncBusy(false);
+          if (state.localSync?.pending) scheduleCloudSave();
+        }
+      });
+      if (!restored) throw new Error("Could not restore a synchronized backup");
     } else {
       Object.keys(state).forEach((key) => delete state[key]);
       Object.assign(state, payload);
@@ -3968,7 +3986,8 @@
     deleteDeviceDataButton.disabled = !user;
     saveProfileNameButton.disabled = !user;
     if (user && !isCloudBusy) {
-      if (state.localSync?.pending) setSyncStatus("Есть изменения, ожидающие отправки.", "busy");
+      if (state.localSync?.conflict) showProgressConflict();
+      else if (state.localSync?.pending) setSyncStatus("Есть изменения, ожидающие отправки.", "busy");
       else setSyncStatus("Аккаунт подключён. Изменения синхронизируются автоматически.", "ok");
     }
   }
@@ -3984,6 +4003,12 @@
   }
 
   async function pushCloudState(options = {}) {
+    if (!getSyncSettings({ silent: options.auto })) return false;
+    if (options.forLogout) await waitForCloudIdle();
+    return withProgressCloudLock(() => pushProgressLocked(options), options);
+  }
+
+  async function pushProgressLocked(options) {
     if (isCloudBusy) {
       if (options.auto) return false;
       if (options.forLogout) await waitForCloudIdle();
@@ -3991,10 +4016,13 @@
     }
     const settings = getSyncSettings({ silent: options.auto });
     if (!settings) return false;
+    captureActiveNotesDraft();
+    await readSharedProgress();
+    if (state.localSync?.conflict) return showProgressConflict();
     if (!state.localSync?.pending && state.cloudRevision && !state.localSync?.confirmed && !state.syncCode) {
       return pullCloudState({ auto: options.auto });
     }
-    captureActiveNotesDraft();
+    if (!state.localSync?.pending && state.localSync?.confirmed && !state.syncCode) return true;
     let requestPayload = exportProgressState();
     const usesLegacyMigration = Boolean(state.syncCode);
 
@@ -4007,13 +4035,16 @@
     try {
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const revision = state.cloudRevision || 0;
+        const previousAttempt = state.localSync?.inFlight;
         try {
-          const previousAttempt = state.localSync?.inFlight;
           if (previousAttempt?.revision === revision) {
             requestPayload = previousAttempt.payload;
           } else {
-            state.localSync = { ...state.localSync, pending: true, inFlight: { revision, payload: requestPayload } };
-            localStorage.setItem(storageKey, JSON.stringify(state));
+            await updateSharedProgress(() => {
+              requestPayload = exportProgressState();
+              state.localSync = { ...state.localSync, pending: true, inFlight: { revision, payload: requestPayload } };
+              writeProgressSnapshot();
+            });
           }
           const result = await cloudRequest("push", settings, {
             payload: requestPayload,
@@ -4026,16 +4057,19 @@
             throw new Error("Missing progress acknowledgement");
           }
           captureActiveNotesDraft();
-          const current = exportProgressState();
           const confirmed = normalizeSyncSnapshot(result.payload);
-          const pending = !progressSync.equal(requestPayload, current);
-          applyCloudState(
-            pending ? progressSync.merge(requestPayload, confirmed, current) : confirmed,
-            result.updatedAt,
-            result.revision,
-            { confirmed, pending }
-          );
-          if (usesLegacyMigration) clearLegacyCloudPassword();
+          let pending;
+          await updateSharedProgress(() => {
+            const current = exportProgressState();
+            pending = !progressSync.equal(requestPayload, current);
+            applyCloudState(
+              pending ? progressSync.merge(requestPayload, confirmed, current) : confirmed,
+              result.updatedAt,
+              result.revision,
+              { confirmed, pending }
+            );
+          });
+          if (usesLegacyMigration) await clearLegacyCloudPassword();
           if (pending) scheduleCloudSave();
           if (pending) {
             setSyncStatus("Часть изменений ещё ожидает отправки.", "busy");
@@ -4052,21 +4086,31 @@
           return !pending;
         } catch (error) {
           const conflict = error?.code === "REVISION_CONFLICT" ? error.details : null;
-          if (attempt > 0 || !conflict || !conflict.payload || !Number.isFinite(Number(conflict.revision))) throw error;
-          const baseline = state.localSync?.confirmed;
-          if (!baseline && state.cloudRevision && !usesLegacyMigration) {
-            setSyncStatus("Локальная копия сохранена. Нужна проверка конфликта до отправки.", "error");
-            return false;
-          }
+          if (!conflict || !conflict.payload || !Number.isSafeInteger(conflict.revision)) throw error;
           captureActiveNotesDraft();
           if (!Number.isSafeInteger(conflict.revision) || conflict.revision <= revision) throw error;
           const confirmed = normalizeSyncSnapshot(conflict.payload);
-          const sent = state.localSync?.inFlight;
-          const ancestor = sent && Number(conflict.revision) === sent.revision + 1 &&
-            progressSync.equal(confirmed, sent.payload) ? sent.payload : baseline;
-          const merged = progressSync.merge(ancestor, confirmed, exportProgressState());
-          applyCloudState(merged, conflict.updatedAt, Number(conflict.revision), { confirmed, pending: true });
-          requestPayload = exportProgressState();
+          const rebased = await updateSharedProgress(() => {
+            const baseline = state.localSync?.confirmed;
+            const sent = state.localSync?.inFlight;
+            if ((!baseline && state.cloudRevision && !usesLegacyMigration) ||
+              (previousAttempt && sent && conflict.revision > sent.revision + 1)) {
+              state.localSync = { ...state.localSync, pending: true, conflict: { revision: conflict.revision } };
+              writeProgressSnapshot();
+              return showProgressConflict();
+            }
+            const ancestor = sent && conflict.revision === sent.revision + 1 &&
+              progressSync.equal(confirmed, sent.payload) ? sent.payload : baseline;
+            const merged = progressSync.merge(ancestor, confirmed, exportProgressState());
+            applyCloudState(merged, conflict.updatedAt, conflict.revision, { confirmed, pending: true });
+            requestPayload = exportProgressState();
+            return true;
+          });
+          if (!rebased) return false;
+          if (attempt > 0) {
+            scheduleCloudSave();
+            return false;
+          }
         }
       }
     } catch (error) {
@@ -4110,6 +4154,9 @@
     }
     const settings = getSyncSettings({ silent: options.auto });
     if (!settings) return;
+    try { await readSharedProgress(); } catch { return reportProgressStorageError(); }
+    if (isCloudBusy) return false;
+    if (state.localSync?.conflict) return showProgressConflict();
     if (state.localSync?.pending || state.syncCode) return pushCloudState({ auto: options.auto });
     const before = exportProgressState();
 
@@ -4133,8 +4180,6 @@
         result.revision < (state.cloudRevision || 0))) throw new Error("Invalid progress response");
       if (result.exists && (!state.localSync?.confirmed || result.revision > state.cloudRevision)) {
         captureActiveNotesDraft();
-        const current = exportProgressState();
-        const changed = Boolean(state.localSync?.pending);
         const confirmed = normalizeSyncSnapshot(result.payload);
         if (!state.localSync?.confirmed && state.cloudRevision && !progressSync.equal(before, confirmed)) {
           if ((Date.parse(before.localUpdatedAt) || 0) > (Date.parse(state.cloudUpdatedAt) || 0) || !makeOrganizerBackup()) {
@@ -4142,13 +4187,16 @@
             return false;
           }
         }
-        applyCloudState(
-          changed ? progressSync.merge(before, confirmed, current) : confirmed,
-          result.updatedAt,
-          result.revision,
-          { confirmed, pending: changed }
-        );
-        if (changed) scheduleCloudSave();
+        await updateSharedProgress(() => {
+          if (state.localSync?.inFlight || state.localSync?.conflict || state.cloudRevision > result.revision ||
+            (state.localSync?.confirmed && state.cloudRevision === result.revision)) return;
+          const changed = Boolean(state.localSync?.pending);
+          applyCloudState(
+            changed ? progressSync.merge(state.localSync?.confirmed || before, confirmed, exportProgressState()) : confirmed,
+            result.updatedAt, result.revision, { confirmed, pending: changed }
+          );
+          if (changed) scheduleCloudSave();
+        });
         setSyncStatus(options.auto ? "Подтянул свежие изменения из облака." : "Прогресс загружен. Календарь, профиль и фото обновлены.", "ok");
       } else if (!options.auto) {
         setSyncStatus("У тебя уже свежая версия прогресса.", "ok");
@@ -4207,12 +4255,16 @@
     if (sync) state.localSync = { confirmed: structuredClone(sync.confirmed), pending: Boolean(sync.pending) };
     try {
       migrateState({ persist: false });
-      localStorage.setItem(storageKey, JSON.stringify(state));
+      writeProgressSnapshot();
     } catch (error) {
       for (const key of Object.keys(state)) delete state[key];
       Object.assign(state, previous);
       throw error;
     } finally { isApplyingCloud = false; }
+    renderSyncedProgress();
+  }
+
+  function renderSyncedProgress() {
     today = currentDayDate();
     renderCalendarNavigation();
     renderCalendar();
@@ -4227,7 +4279,6 @@
     if (organizerPage === "analytics") renderAnalytics();
     applyTheme(state.theme || "light");
     applyAccent(state.accent);
-    if (activeModal === "day") renderDay();
   }
 
   function startAutoSync() {
@@ -4244,7 +4295,7 @@
   }
 
   function scheduleCloudSave(delay = 900) {
-    if (!getSyncSettings({ silent: true }) || isApplyingCloud) return;
+    if (!getSyncSettings({ silent: true }) || isApplyingCloud || state.localSync?.conflict) return;
     clearTimeout(cloudSaveTimer);
     cloudSaveTimer = setTimeout(() => {
       cloudSaveTimer = null;
@@ -4292,10 +4343,10 @@
     syncStatus.className = `sync-status ${type || ""}`.trim();
   }
 
-  function clearLegacyCloudPassword() {
+  async function clearLegacyCloudPassword() {
     if (!state.syncCode) return;
     delete state.syncCode;
-    saveState({ skipCloud: true });
+    await persistProgress();
     const legacy = readStoredState(legacyStorageKey);
     if (legacy.syncCode) {
       delete legacy.syncCode;
@@ -4405,7 +4456,7 @@
       // The local setting still stays disabled if the network is temporarily unavailable.
     }
     delete state.notificationEndpoint;
-    localStorage.setItem(storageKey, JSON.stringify(state));
+    await persistProgress();
     renderReminderSettings();
     setReminderStatus("Уведомления выключены на этом устройстве.", "");
   }
@@ -4450,7 +4501,7 @@
         });
       }
       state.notificationEndpoint = subscription.endpoint;
-      localStorage.setItem(storageKey, JSON.stringify(state));
+      await persistProgress();
       await registerNotificationSubscription(subscription, settings);
       if (options.showStatus) setReminderStatus("Настройки напоминаний обновлены.", "ok");
     } catch (error) {
@@ -4595,13 +4646,9 @@
     return changed;
   }
 
-  function loadState() {
-    return readStoredState(storageKey);
-  }
-
-  function readStoredState(key) {
+  function readStoredState(key, value = localStorage.getItem(key)) {
     try {
-      return JSON.parse(localStorage.getItem(key)) || {};
+      return JSON.parse(value) || {};
     } catch (error) {
       return {};
     }
@@ -4609,11 +4656,95 @@
 
   function saveState(options = {}) {
     state.localUpdatedAt = new Date().toISOString();
-    if (!localPreview && bootstrapUserId && (!options.skipCloud || options.syncChange)) {
-      state.localSync = { ...state.localSync, pending: true };
+    const saved = persistProgress({ pending: !options.skipCloud || options.syncChange });
+    saved.then(() => {
+      if (!options.skipCloud) scheduleCloudSave();
+    }).catch(reportProgressStorageError);
+    return saved;
+  }
+
+  function writeProgressSnapshot() {
+    const value = JSON.stringify(state);
+    const next = JSON.parse(value);
+    if (value !== sharedProgressText) localStorage.setItem(storageKey, value);
+    sharedProgressText = value;
+    tabSnapshot = next;
+  }
+
+  function adoptSharedProgress() {
+    const value = localStorage.getItem(storageKey);
+    if (value === sharedProgressText || !value) return false;
+    const disk = readStoredState(storageKey, value);
+    const draft = structuredClone(state);
+    const unchanged = progressSync.equal(tabSnapshot, draft);
+    for (const key of Object.keys(state)) delete state[key];
+    Object.assign(state, unchanged ? structuredClone(disk) : progressSync.mergeTab(tabSnapshot, disk, draft));
+    tabSnapshot = disk;
+    sharedProgressText = value;
+    return true;
+  }
+
+  function updateSharedProgress(action = () => {}) {
+    if (!bootstrapUserId) return Promise.resolve(action());
+    if (!navigator.locks) return Promise.reject(new Error("Shared browser storage lock unavailable"));
+    return navigator.locks.request(`${storageKey}:local-progress`, () => {
+      if (sharedProgressText && !localStorage.getItem(storageKey)) {
+        throw new Error("Shared browser storage was removed");
+      }
+      const changed = adoptSharedProgress();
+      const result = action();
+      if (changed && !isCloudBusy && !isNotesInputActive()) renderSyncedProgress();
+      return result;
+    });
+  }
+
+  function readSharedProgress() {
+    return updateSharedProgress();
+  }
+
+  function persistProgress({ pending = false } = {}) {
+    return updateSharedProgress(() => {
+      if (bootstrapUserId && pending) state.localSync = { ...state.localSync, pending: true };
+      writeProgressSnapshot();
+    });
+  }
+
+  function withProgressCloudLock(action, { auto = false } = {}) {
+    if (!bootstrapUserId || !navigator.locks) {
+      if (!bootstrapUserId) return Promise.resolve(false);
+      return Promise.resolve(reportProgressStorageError());
     }
-    localStorage.setItem(storageKey, JSON.stringify(state));
-    if (!options.skipCloud) scheduleCloudSave();
+    return navigator.locks.request(`${storageKey}:cloud-progress`, { ifAvailable: auto }, (lock) =>
+      lock ? action() : false).catch(reportProgressStorageError);
+  }
+
+  function reportProgressStorageError() {
+    setSyncStatus("Не удалось безопасно сохранить данные в браузере. Не закрывай эту вкладку; экспортируй локальную копию в настройках.", "error");
+    return false;
+  }
+
+  function showProgressConflict() {
+    setSyncStatus("Синхронизация приостановлена: результат старой отправки неизвестен. Локальные данные сохранены.", "error");
+    return false;
+  }
+
+  async function resolveSyncConflict() {
+    if (!window.confirm("Загрузить облачную версию? Текущие записи останутся в отдельной локальной резервной копии.")) return false;
+    return withProgressCloudLock(async () => {
+      const settings = getSyncSettings({ silent: true });
+      if (!settings) return false;
+      const cloud = await cloudRequest("pull", settings);
+      return updateSharedProgress(() => {
+        if (!state.localSync?.conflict) return false;
+        if (!cloud.exists || !Number.isSafeInteger(cloud.revision) || cloud.revision < state.localSync.conflict.revision ||
+          !cloud.payload || typeof cloud.payload !== "object" || Array.isArray(cloud.payload)) return false;
+        if (!makeOrganizerBackup()) return false;
+        const confirmed = normalizeSyncSnapshot(cloud.payload);
+        applyCloudState(confirmed, cloud.updatedAt, cloud.revision, { confirmed });
+        setSyncStatus("Облачная версия загружена. Локальная копия сохранена в истории.", "ok");
+        return true;
+      });
+    });
   }
 
   function formatKey(date) {

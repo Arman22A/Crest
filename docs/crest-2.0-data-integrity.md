@@ -10,10 +10,9 @@ is treated as a move only when exactly one match remains on each side.
 - Independent additions, edits and completion marks are combined.
 - An explicit removal of an occurrence in the common snapshot wins against
   an edit or move of that occurrence. Remaining occurrences are unchanged.
-- For the same field changed on both sides, the newer task timestamp wins
-  (legacy records fall back to the date timestamp); ties favor the server.
-  Completion uses the entry timestamp. Same-field ordering can be affected by
-  device clock skew.
+- For the same field changed on both sides, the acknowledged server value
+  wins (or the value already recorded in shared browser storage for a tab
+  race). Device times are metadata, not a conflict ordering mechanism.
 - Automatic habit rules, date-specific marks and historical records stay in
   the backup. A moved task keeps its habit linkage and completion. Habit
   marks are shared per habit and date, not per task occurrence.
@@ -25,10 +24,28 @@ the account's local progress in a single browser storage record. They are
 not part of cloud payloads or exports. On reopen or reconnect, the browser
 reuses the unacknowledged request and checks the revision before rebasing.
 Changes made during a request remain pending until acknowledged separately.
-An ambiguous old local snapshot without a checkpoint may need manual review;
-it must not silently overwrite the cloud. Browser quotas, cleared site
-data, multi-tab writes in one profile, and an ambiguous lost acknowledgement
-followed by multiple new server revisions need separate coverage.
+Two account tabs use Web Locks for short local read/merge/write sections and a
+separate lock for pushes; a network wait does not block the local edits. In a
+browser without Web Locks, the app reports that account data could not be
+safely saved and offers export instead of racing another tab.
+
+After an unknown push outcome and multiple later revisions, there is no
+server receipt to distinguish a committed request from an uncommitted one.
+The app stops push/pull reconciliation and persists the conflict and local
+draft across restarts. Settings > Data shows the conflict; downloading JSON
+is available, or the user can load the cloud version after creating a local
+safety copy. Never import that entire old snapshot to reconcile individual
+edits; compare the copies and reapply only the intended entries. Crest does
+not automatically replay the ambiguous operation.
+
+## Visual QA
+
+Run `node tools/visual-preview.mjs` and open `http://127.0.0.1:4361/`.
+This loopback-only origin forces preview mode without requiring query parameters.
+It uses separate browser storage, serves only allowlisted static assets, and
+blocks external requests via Content Security Policy. It has no production
+Auth or APIs. Use responsive emulation for mobile until a separate device
+test environment is authorized.
 
 ## Server writes and migration
 
