@@ -2508,9 +2508,11 @@
   }
 
   function habitValue(habit, key, rows = storedAgendaRows(key)) {
+    if (key > formatKey(today)) return 0;
     const record = state.habitMarksV2[`${habit.id}:${key}`];
     if (record) return record.value;
-    return rows.some(({ task, calendarId, done }) => done && legacyHabitId(calendarId, task) === habit.id) ? 1 : 0;
+    return (organizer.habitRule(habit, key)?.unit || "fact") === "fact" &&
+      rows.some(({ task, calendarId, done }) => done && legacyHabitId(calendarId, task) === habit.id) ? 1 : 0;
   }
 
   function autoHabitTask(habit, key, rule) {
@@ -2537,6 +2539,11 @@
       const habit = id && habits.find((item) => item.id === id);
       if (!habit) return row;
       const rule = organizer.habitRule(habit, key);
+      if (key > formatKey(today) || (habit.archivedAt && key >= habit.archivedAt)) return row;
+      if (rule?.unit && rule.unit !== "fact") {
+        const explicit = readEntryForCalendar(key, row.calendarId).tasks[row.task.id];
+        if (typeof explicit === "boolean") return { ...row, done: explicit };
+      }
       return { ...row, done: habitValue(habit, key, rows) >= (rule?.amount || 1) };
     });
   }
@@ -2550,7 +2557,20 @@
   function recordHabitFromTask(task, key, done, calendarId = "tasks") {
     const id = legacyHabitId(calendarId, task);
     const habit = allHabits().find((item) => item.id === id);
-    if (habit) setHabitValue(id, key, done ? organizer.habitRule(habit, key)?.amount || 1 : 0);
+    const rule = habit && organizer.habitRule(habit, key);
+    if (rule?.unit !== "fact" || key > formatKey(today) || (habit.archivedAt && key >= habit.archivedAt)) return;
+    saveHabitResult(habit, key, rule, done ? 1 : 0);
+  }
+
+  function saveHabitResult(habit, key, rule, amount) {
+    setHabitValue(habit.id, key, amount);
+    if (rule.unit !== "fact") return;
+    for (const { task, calendarId } of storedAgendaRows(key)) {
+      if (legacyHabitId(calendarId, task) !== habit.id) continue;
+      const entry = ensureEntry(key, calendarId);
+      entry.tasks[task.id] = amount >= rule.amount;
+      entry.updatedAt = new Date().toISOString();
+    }
   }
 
   function disciplineStreak() {
@@ -2687,15 +2707,15 @@
     const keys = analyticsKeys(habitHistoryScale, habitHistoryDate);
     const current = formatKey(today);
     const historyDates = organizer.periodKeys(habit.versions[0].from, current);
-    const history = organizer.habitTotals(habit, historyDates, (item, key) => habitValue(item, key), historyDates.length);
+    const history = organizer.habitTotals(habit, historyDates, (item, key) => habitValue(item, key), Math.max(31, historyDates.length), current);
     const week = analyticsKeys("week", current);
-    const weekTotals = organizer.habitTotals(habit, week, (item, key) => habitValue(item, key), 7);
+    const weekTotals = organizer.habitTotals(habit, week, (item, key) => habitValue(item, key), 7, current);
     const label = calendarPeriod(dayForKey(habitHistoryDate).date, habitHistoryScale).title;
     habitSpace.innerHTML = `<button class="settings-back" data-habits-back>‹ Все привычки</button>
       <header class="organizer-section-head"><h2>${escapeHtml(habit.name)}</h2>
       <button class="icon-button habit-info" data-habit-settings aria-label="Информация о привычке" title="Информация о привычке"></button></header>
-      <div class="habit-metrics"><span><strong>${history.actual}</strong> выполнений</span>
-      <span><strong>${weekTotals.actual}/${weekTotals.target || "—"}</strong> за неделю</span></div>
+      <div class="habit-metrics"><span><strong>${habitTotalLabel(history, false)}</strong> ${history.units ? "всего" : "выполнений"}</span>
+      <span><strong>${habitTotalLabel(weekTotals, true)}</strong> за неделю${weekTotals.provisional ? " · в процессе" : ""}</span></div>
       <div class="habit-period-head"><strong>${escapeHtml(label)}</strong>
         <button class="icon-button month-arrow" data-habit-prev aria-label="Предыдущий период">‹</button>
         <button class="icon-button month-arrow" data-habit-next aria-label="Следующий период">›</button></div>
@@ -2716,15 +2736,24 @@
     for (const key of keys) {
       const rule = organizer.habitRule(habit, key);
       const button = document.createElement("button");
-      const value = habitValue(habit, key);
+      const future = key > current;
+      const value = future ? 0 : habitValue(habit, key);
       button.type = "button";
       button.textContent = habitHistoryScale === "year" ? key.slice(5).replace("-", "/") : Number(key.slice(-2));
-      button.setAttribute("aria-label", `${key}: ${value}`);
+      button.setAttribute("aria-label", future ? `${key}: будущая дата` : `${key}: ${value}`);
       button.setAttribute("aria-pressed", String(Boolean(rule && value >= rule.amount)));
-      button.disabled = !rule || (habit.archivedAt && key >= habit.archivedAt);
+      button.disabled = future || !rule || (habit.archivedAt && key >= habit.archivedAt);
+      if (future) button.title = "Будущую дату нельзя отметить заранее";
       button.onclick = () => openHabitMark(habit, key, rule, value);
       grid.appendChild(button);
     }
+  }
+
+  function habitTotalLabel(totals, withTarget) {
+    const suffix = { fact: " вып.", minutes: " мин", count: " раз" };
+    if (totals.units) return totals.units.map(({ unit, actual, target }) =>
+      `${actual}${withTarget && target ? "/" + target : ""}${suffix[unit] || ""}`).join(" · ");
+    return withTarget ? `${totals.actual}/${totals.target || "—"}` : totals.actual;
   }
 
   function stepHabitHistory(offset) {
@@ -2735,19 +2764,15 @@
   }
 
   function openHabitMark(habit, key, rule, value) {
+    if (key > formatKey(today) || !rule || (habit.archivedAt && key >= habit.archivedAt)) return;
     const linked = storedAgendaRows(key).some(({ task, calendarId }) => legacyHabitId(calendarId, task) === habit.id);
     const manual = rule.mode === "manual" && !linked;
     const save = (amount) => {
       haptic();
-      setHabitValue(habit.id, key, amount);
-      for (const { task, calendarId } of storedAgendaRows(key)) {
-        if (legacyHabitId(calendarId, task) !== habit.id) continue;
-        const entry = ensureEntry(key, calendarId);
-        entry.tasks[task.id] = amount >= rule.amount;
-        entry.updatedAt = new Date().toISOString();
-      }
+      saveHabitResult(habit, key, rule, amount);
       saveState();
-      renderHabits();
+      if (organizerPage === "habits") renderHabits();
+      else renderCalendar();
       renderStats();
     };
     if (rule.unit === "fact" && !manual) {
@@ -2844,7 +2869,12 @@
       const frequency = data.get("frequency");
       const days = data.getAll("weekday").map(Number);
       const every = Number(data.get("every"));
-      const from = habit ? current : data.get("from");
+      const unit = data.get("unit");
+      const protectedDays = habit ? Object.values(state.habitMarksV2)
+        .filter((mark) => mark.habitId === habit.id && mark.date >= current &&
+          (mark.date === current || organizer.habitRule(habit, mark.date)?.unit !== unit))
+        .map((mark) => mark.date).sort() : [];
+      const from = habit ? (protectedDays.length ? organizer.shift(protectedDays.at(-1), 1) : current) : data.get("from");
       if (!name || (frequency === "weekdays" && !days.length) ||
         !validOrganizerRange(from, from) || (frequency === "weekly" && every > 7) || (frequency === "monthly" && every > 31)) {
         const error = form.querySelector("[data-habit-error]");
@@ -2852,19 +2882,30 @@
         error.textContent = "Проверь название, дни недели и периодичность.";
         return;
       }
-      const versions = (habit?.versions || []).filter((item) => item.from < current);
-      versions.push({ from, frequency, days, every, unit: data.get("unit"),
-        amount: data.get("unit") === "fact" ? 1 : Number(data.get("amount")), mode: data.get("mode") });
+      const next = { frequency, days, every, unit,
+        amount: unit === "fact" ? 1 : Number(data.get("amount")), mode: data.get("mode") };
+      const versions = [...(habit?.versions || [])];
+      if (!habit || Object.keys(next).some((key) => JSON.stringify(next[key]) !== JSON.stringify(rule[key]))) {
+        const index = versions.findIndex((item) => item.from === from);
+        if (index >= 0) versions[index] = { from, ...next };
+        else versions.push({ from, ...next });
+        versions.sort((a, b) => a.from.localeCompare(b.from));
+      }
       const id = habit?.id || crypto.randomUUID();
       state.habitsV2[id] = { ...habit, id, name, versions, updatedAt: new Date().toISOString() };
       saveState();
       organizerDialog.close();
       renderHabits();
       renderStats();
+      if (habit && from > current && versions.some((version) => version.from === from)) {
+        showOrganizerDialog("Правило сохранено", `<p>Новые настройки вступят в силу ${formatDate(dayForKey(from).date)}. Уже записанные результаты не изменятся.</p>`);
+      }
     };
     const archive = form.querySelector("[data-archive-habit]");
     if (archive) archive.onclick = () => {
-      state.habitsV2[habit.id] = { ...habit, archivedAt: current, updatedAt: new Date().toISOString() };
+      const archivedAt = state.habitMarksV2[`${habit.id}:${current}`] || habitValue(habit, current)
+        ? organizer.shift(current, 1) : current;
+      state.habitsV2[habit.id] = { ...habit, archivedAt, updatedAt: new Date().toISOString() };
       saveState();
       openedHabitId = null;
       organizerDialog.close();
@@ -2942,12 +2983,16 @@
           `<li><span><i style="--category-color:${color}"></i>${escapeHtml(name)}</span>
           <strong>${decimal(minutes / 60)} ч</strong><small>${percentage(organizer.ratio(minutes, total))}</small></li>`).join("")}</ul></div>`;
     };
+    const habitById = new Map(allHabits().map((habit) => [habit.id, habit]));
     const schedule = (data, dates) => {
       const weekdays = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map((label) => ({ label, done: 0, total: 0 }));
       for (const key of dates) {
         if (key > formatKey(today) || restFor(key)) continue;
         const bucket = weekdays[organizer.weekday(key)];
-        const rows = agendaRows(key, { includeRestHidden: true });
+        const rows = agendaRows(key, { includeRestHidden: true }).filter((row) => {
+          const habit = habitById.get(row.task.habitId);
+          return organizer.scheduleRowCounts(row, habit && organizer.habitRule(habit, key), key, formatKey(today));
+        });
         bucket.done += rows.filter((row) => row.done).length;
         bucket.total += rows.length;
       }
@@ -2956,8 +3001,8 @@
           `<div aria-label="${label}: ${total ? `${done} из ${total}` : "нет задач"}" title="${label}: ${total ? `${done} из ${total}` : "нет задач"}"><div class="analytics-bar" data-empty="${!total}"><span style="--bar-value:${organizer.ratio(done, total) || 0}%"></span></div><small>${label}</small></div>`).join("")}</div>`;
     };
     const habits = (data) => data.habits.length ? `<ul>${data.habits.map((habit) =>
-      `<li class="analytics-habit"><span>${escapeHtml(habit.name)}</span><strong>${habit.actual}/${habit.target}</strong>
-        <progress value="${Math.min(habit.actual, habit.target)}" max="${habit.target}" aria-label="${escapeAttribute(habit.name)}"></progress></li>`).join("")}</ul>` : "<p>Нет данных</p>";
+      `<li class="analytics-habit"><span>${escapeHtml(habit.name)}${habit.provisional ? " · в процессе" : ""}</span><strong>${habitTotalLabel(habit, true)}</strong>
+        ${habit.target ? `<progress value="${Math.min(habit.actual, habit.target)}" max="${habit.target}" aria-label="${escapeAttribute(habit.name)}"></progress>` : ""}</li>`).join("")}</ul>` : "<p>Нет данных</p>";
     const rest = (data, dates) => {
       const normal = data.elapsed - data.restDays;
       const restDays = dates.filter((key) => key <= formatKey(today) && restFor(key));
@@ -3595,10 +3640,19 @@
     const row = anchor.closest(".task-row").getBoundingClientRect();
     const left = window.matchMedia("(min-width: 761px)").matches ? rect.left + 116 : row.right - menuWidth - 10;
     taskActions.style.left = `${Math.max(12, Math.min(left, document.documentElement.clientWidth - menuWidth - 12))}px`;
-    taskActions.style.top = `${Math.max(12, Math.min(rect.bottom, window.innerHeight - 166))}px`;
+    const task = agendaRows(selectedKey).find((row) => row.calendarId === calendarId && row.task.id === taskId)?.task;
+    const habit = task && allHabits().find((item) => item.id === legacyHabitId(calendarId, task));
+    const rule = habit && organizer.habitRule(habit, selectedKey);
+    const canMeasure = rule && rule.unit !== "fact" && selectedKey <= formatKey(today) && (!habit.archivedAt || selectedKey < habit.archivedAt);
+    taskActions.querySelector('[data-task-action="habit"]').hidden = !canMeasure;
+    taskActions.style.top = `${Math.max(12, Math.min(rect.bottom, window.innerHeight - (canMeasure ? 214 : 166)))}px`;
     taskActions.querySelectorAll("button").forEach((button) => {
       button.onclick = () => {
         taskActions.hidePopover();
+        if (button.dataset.taskAction === "habit") {
+          openHabitMark(habit, selectedKey, rule, habitValue(habit, selectedKey));
+          return;
+        }
         if (button.dataset.taskAction === "delete") {
           if (!window.confirm("Удалить эту задачу?")) { anchor.focus(); return; }
           editingTaskId = taskId;
@@ -3815,9 +3869,9 @@
         targetEntry.updatedAt = timestamp;
       }
       if (linkedHabitId) {
-        if (habitMove.done) {
+        if (typeof habitMove.done === "boolean") {
           const targetEntry = ensureEntry(targetKey, calendarId);
-          targetEntry.tasks[task.id] = true;
+          targetEntry.tasks[task.id] = habitMove.done;
           targetEntry.updatedAt = timestamp;
         }
         if (!habitMove.keepSource || task.automaticHabit) {
@@ -3841,8 +3895,14 @@
     const source = habitValue(habit, sourceKey);
     const sourceRule = organizer.habitRule(habit, sourceKey);
     const targetRule = organizer.habitRule(habit, targetKey);
+    const explicit = readEntryForCalendar(sourceKey, calendarId).tasks[task.id];
+    if ([sourceRule, targetRule].some((rule) => rule?.unit && rule.unit !== "fact")) {
+      return { source, done: explicit ?? source >= (sourceRule?.amount || 1), keepSource: true, keepTarget: true,
+        signature: JSON.stringify([sourceKey, targetKey, sourceMark, targetMark, sourceRule, targetRule, explicit]),
+        message: targetMark ? "На новой дате уже есть отметка привычки. Перенести только задачу, оставив обе отметки без изменений?" : "" };
+    }
     const done = source >= (sourceRule?.amount || 1);
-    const checkedTask = readEntryForCalendar(sourceKey, calendarId).tasks[task.id] === true;
+    const checkedTask = explicit === true;
     const signature = JSON.stringify([sourceKey, targetKey, sourceMark, targetMark, sourceRule, targetRule, checkedTask]);
     if (targetMark) {
       const targetDone = targetMark.value >= (targetRule?.amount || 1);
@@ -4945,7 +5005,7 @@
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("sw.js?v=2.0-dev.17").then((registration) => registration.update()).catch(() => {});
+      navigator.serviceWorker.register("sw.js?v=2.0-dev.18").then((registration) => registration.update()).catch(() => {});
     });
   }
 })();

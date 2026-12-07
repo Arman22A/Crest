@@ -91,6 +91,37 @@ test("sync preserves 45 independent minutes against a concurrent 20 minute task 
   }
 });
 
+test("quantitative task toggles and moves never replay measurements during two-device merge", () => {
+  const base = make({ [d1]: [task("a"), task("b")] }, { [d1]: { a: true, b: true } });
+  base.habitsV2 = { "habit-1": { versions: [{ from: d1, unit: "minutes" }] } };
+  base.habitMarksV2 = { ["habit-1:" + d1]: { habitId: "habit-1", date: d1, value: 45 } };
+  const server = structuredClone(base);
+  server.habitMarksV2["habit-1:" + d2] = { habitId: "habit-1", date: d2, value: 2 };
+  const local = structuredClone(base);
+  local.calendarData.tasks.dayPlans[d1].tasks.shift();
+  local.calendarData.tasks.dayPlans[d2] = { tasks: [task("a")] };
+  local.calendarData.tasks.entries[d1].tasks.b = false;
+  local.calendarData.tasks.entries[d2] = { tasks: { a: true } };
+  const result = merge(base, server, local);
+  assert.deepEqual(result.habitMarksV2, server.habitMarksV2);
+  assert.equal(mark(result, d1, "b"), false);
+  assert.equal(mark(result, d2, "a"), true);
+});
+
+test("a measurement concurrent with a rule change retains its unit; the new rule starts the following day", () => {
+  const original = { from: d1, unit: "minutes", frequency: "daily", amount: 20 };
+  const base = { habitsV2: { h: { id: "h", versions: [original] } }, habitMarksV2: {} };
+  const server = structuredClone(base);
+  server.habitMarksV2["h:" + d2] = { habitId: "h", date: d2, value: 45 };
+  const local = structuredClone(base);
+  local.habitsV2.h.versions.push({ ...original, from: d2, unit: "count", amount: 4 });
+  for (const sides of [[server, local], [local, server]]) {
+    const result = merge(base, ...sides);
+    assert.deepEqual(result.habitsV2.h.versions.map(({ from, unit }) => [from, unit]), [[d1, "minutes"], [d3, "count"]]);
+    assert.equal(result.habitMarksV2["h:" + d2].value, 45);
+  }
+});
+
 test("deletion wins over concurrent move, edit, or unchanged stale snapshot", () => {
   const base = make({ [d1]: [task("a"), task("b")] }, { [d1]: { a: true } });
   const removed = make({ [d1]: [task("b")] });

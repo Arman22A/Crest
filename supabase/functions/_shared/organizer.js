@@ -48,43 +48,64 @@
     return false;
   }
 
-  function habitTotals(habit, keys, valueFor, periodLength = keys.length) {
+  function habitCycle(rule, key) {
+    if (rule?.frequency === "weekly") {
+      const start = shift(key, -weekday(key));
+      return { start, end: shift(start, 6), days: 7 };
+    }
+    if (rule?.frequency === "monthly") {
+      const start = key.slice(0, 7) + "-01";
+      const date = new Date(start + "T00:00:00Z");
+      const days = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
+      return { start, end: shift(start, days - 1), days };
+    }
+    return null;
+  }
+
+  function habitTotals(habit, keys, valueFor, periodLength = keys.length, current = "9999-12-31") {
     const buckets = new Map();
+    const units = new Map();
+    const selected = new Set(keys);
     for (const key of keys) {
+      if (habit.archivedAt && key >= habit.archivedAt) continue;
       const rule = habitRule(habit, key);
       if (!rule) continue;
-      let cycle = key;
-      let target = rule.amount;
-      if (rule.frequency === "weekly") {
-        cycle = shift(key, -weekday(key));
-        target *= rule.every;
-      } else if (rule.frequency === "monthly") {
-        cycle = key.slice(0, 7);
-        target *= rule.every;
-      } else if (!due(rule, key)) {
-        continue;
-      }
-      const bucketKey = rule.from + ":" + cycle;
-      const month = cycle.length === 7 ? Date.parse(cycle + "-01T00:00:00Z") : null;
-      const cycleDays = rule.frequency === "weekly" ? 7 : month === null ? 1 :
-        new Date(Date.UTC(new Date(month).getUTCFullYear(), new Date(month).getUTCMonth() + 1, 0)).getUTCDate();
-      const bucket = buckets.get(bucketKey) || { actual: 0, target, days: 0, frequency: rule.frequency, cycleDays };
-      bucket.actual += valueFor(habit, key);
-      bucket.days++;
+      const unit = rule.unit || "fact";
+      const cycle = habitCycle(rule, key);
+      if (cycle && periodLength < cycle.days && periodLength < (cycle.days === 7 ? 7 : 28)) continue;
+      const value = key <= current ? (valueFor(habit, key) || 0) : 0;
+      if (!cycle && key > current) continue;
+      const bucketKey = `${cycle?.start || key}:${cycle?.days || 1}:${unit}`;
+      const bucket = buckets.get(bucketKey) || { unit, cycle, actual: 0, target: 0 };
+      bucket.actual += value;
+      if (cycle) bucket.target += rule.amount * rule.every / cycle.days;
+      else if (due(rule, key)) bucket.target += rule.amount;
       buckets.set(bucketKey, bucket);
     }
-    let actual = 0;
-    let target = 0;
-    let credited = 0;
+    let provisional = false;
     for (const bucket of buckets.values()) {
-      if (bucket.frequency === "weekly" && periodLength < 7) continue;
-      if (bucket.frequency === "monthly" && periodLength < 28) continue;
-      actual += bucket.actual;
-      const expected = Math.min(bucket.target, Math.ceil(bucket.target * bucket.days / bucket.cycleDays));
-      target += expected;
-      credited += Math.min(bucket.actual, expected);
+      const totals = units.get(bucket.unit) || { unit: bucket.unit, actual: 0, target: 0, scoredTarget: 0, credited: 0 };
+      const target = Math.ceil(bucket.target - 1e-9);
+      totals.actual += bucket.actual;
+      totals.target += target;
+      const cycle = bucket.cycle;
+      const start = cycle && (cycle.start < habit.versions[0].from ? habit.versions[0].from : cycle.start);
+      const end = cycle && (habit.archivedAt && habit.archivedAt <= cycle.end ? shift(habit.archivedAt, -1) : cycle.end);
+      if (!cycle || (end < current && periodKeys(start, end).every((key) => selected.has(key)))) {
+        totals.scoredTarget += target;
+        totals.credited += Math.min(bucket.actual, target);
+      } else if (target) provisional = true;
+      units.set(bucket.unit, totals);
     }
-    return { actual, target, score: ratio(credited, target) };
+    const parts = [...units.values()].filter(({actual, target}) => actual || target);
+    const [part] = parts;
+    const summary = parts.length > 1 ? { actual: null, target: null, score: null }
+      : { actual: part?.actual || 0, target: part?.target || 0, score: ratio(part?.credited, part?.scoredTarget) };
+    if (provisional) summary.provisional = true;
+    if (parts.length > 1 || (part && part.unit !== "fact")) {
+      summary.units = parts.map(({ unit, actual, target }) => ({ unit, actual, target }));
+    }
+    return summary;
   }
 
   function periodKeys(start, end) {
@@ -138,22 +159,32 @@
     return { start: from, end: to + (to < from ? 1440 : 0) };
   }
 
+  function scheduleRowCounts(row, rule, key, current) {
+    const cycle = row.task.automaticHabit && habitCycle(rule, key);
+    return row.done || !cycle || cycle.end < current;
+  }
+
   function analyze(keys, current, rowsFor, habits, valueFor, restFor) {
     const elapsed = keys.filter((key) => key <= current);
     const readHabits = (dates, length) => habits.map((habit) => ({
       name: habit.name,
-      ...habitTotals(habit, dates.filter((key) => !habit.archivedAt || key < habit.archivedAt), valueFor, length)
-    })).filter((item) => item.target > 0);
-    const baseFor = (dates, length = dates.length) => {
-      const rows = dates.filter((key) => !restFor(key)).flatMap(rowsFor);
+      ...habitTotals(habit, dates, valueFor, length, current)
+    })).filter((item) => item.target > 0 || item.actual > 0 || item.units?.length);
+    const activeHabits = new Map(habits.map((habit) => [habit.id, habit]));
+    const baseFor = (dates, length = dates.length, habitDates = dates) => {
+      const rows = dates.filter((key) => !restFor(key)).flatMap((key) => rowsFor(key).filter(({ task, done }) => {
+        const habit = activeHabits.get(task.habitId);
+        return scheduleRowCounts({ task, done }, habit && habitRule(habit, key), key, current);
+      }));
       const challenge = rows.filter(({ task }) => task.challenge);
       const done = rows.filter((row) => row.done).length;
-      const progress = readHabits(dates, length);
-      const average = progress.length ? progress.reduce((sum, item) => sum + item.score, 0) / progress.length : null;
+      const progress = readHabits(habitDates, length);
+      const scored = progress.filter((item) => Number.isFinite(item.score));
+      const average = scored.length ? scored.reduce((sum, item) => sum + item.score, 0) / scored.length : null;
       return { values: [ratio(done, rows.length), ratio(challenge.filter((row) => row.done).length, challenge.length), average],
         done, total: rows.length, habits: progress };
     };
-    const base = baseFor(elapsed, keys.length);
+    const base = baseFor(elapsed, keys.length, keys);
     const daily = (key) => key > current || restFor(key) ? null : weighted(baseFor([key]).values);
     const series = keys.map(daily);
     const stabilitySeries = keys.length === 1 && elapsed.length
@@ -166,5 +197,5 @@
   }
 
   globalThis.CrestOrganizer = { shift, weekday, weighted, ratio, stability, habitRule, due, autoDue, habitTotals,
-    periodKeys, timeDistribution, interval, analyze };
+    periodKeys, timeDistribution, interval, analyze, scheduleRowCounts };
 })();

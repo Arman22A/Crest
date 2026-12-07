@@ -120,7 +120,7 @@ async function captureScreens(browser, width, height, theme) {
   await nav("analytics");
   assert.equal(await page.locator(".analytics-block").count(), 5);
   const output = (await page.locator(".analytics-output").innerText()).replace(/\s+/g, " ");
-  for (const item of ["76,4%", "124 из 151", "744 ч", "48,4%", "26/31", "21/31", "10/12", "18/31"]) assert.ok(output.includes(item), `${item}: ${output}`);
+  for (const item of [version === "before" ? "76,4%" : "75,8%", "124 из 151", "744 ч", "48,4%", "26/31", "21/31", "10/12", "18/31"]) assert.ok(output.includes(item), `${item}: ${output}`);
   assert.equal(await page.locator(".analytics-bar").count(), 7);
   if (version === "after") {
     assert.equal(await page.locator(".analytics-chart").evaluate((el) => el.getBoundingClientRect().height), width > 760 ? 240 : 194);

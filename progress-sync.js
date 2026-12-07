@@ -114,6 +114,39 @@
     return result;
   }
   const recordKeys = ["habitsV2", "habitMarksV2", "restV2"];
+  function preserveConcurrentHabitHistory(result, base, server, local) {
+    const ruleAt = (habit, day) => habit?.versions?.findLast((rule) => rule.from <= day);
+    const marksByHabit = new Map();
+    for (const [key, mark] of Object.entries(result.habitMarksV2)) {
+      if (!mark?.habitId || !mark.date) continue;
+      if (!marksByHabit.has(mark.habitId)) marksByHabit.set(mark.habitId, []);
+      marksByHabit.get(mark.habitId).push([key, mark]);
+    }
+    for (const [id, merged] of Object.entries(result.habitsV2 || {})) {
+      const before = base.habitsV2?.[id];
+      if (!before?.versions || !merged.versions) continue;
+      const deferred = new Map();
+      for (const [key, mark] of marksByHabit.get(id) || []) {
+        const origin = equal(mark, server.habitMarksV2?.[key]) ? server : local;
+        const expected = ruleAt(origin.habitsV2?.[id], mark.date);
+        const actual = ruleAt(merged, mark.date);
+        if (expected && actual && !equal(expected, actual) && equal(expected, ruleAt(before, mark.date)) &&
+          mark.date > (deferred.get(actual.from) || "")) deferred.set(actual.from, mark.date);
+      }
+      if (!deferred.size) continue;
+      const existing = new Set(merged.versions.map(({ from }) => from));
+      const versions = merged.versions.flatMap((rule) => {
+        const date = deferred.get(rule.from);
+        if (!date) return [rule];
+        const nextDay = new Date(date + "T00:00:00Z");
+        nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+        const after = nextDay.toISOString().slice(0, 10);
+        const prior = before.versions.find(({ from }) => from === rule.from);
+        return [...(prior ? [prior] : []), ...(existing.has(after) ? [] : [{ ...rule, from: after }])];
+      }).sort((a, b) => a.from.localeCompare(b.from));
+      put(result.habitsV2, id, { ...merged, versions });
+    }
+  }
   function merge(base = {}, server = {}, local = {}) {
     const result = {};
     const moves = [];
@@ -124,7 +157,10 @@
       else if (key === "dayPlans") put(result, key, mergeStore({ dayPlans: base[key] }, { dayPlans: server[key] }, { dayPlans: local[key] }).dayPlans);
       else put(result, key, choose(own(base, key), own(server, key), own(local, key)));
     }
+    if (result.habitMarksV2 && result.habitsV2) preserveConcurrentHabitHistory(result, base, server, local);
     for (const [id, before, left, right, date] of moves) {
+      const ruleAt = (day) => result.habitsV2?.[id]?.versions?.findLast((rule) => rule.from <= day);
+      if ([ruleAt(before.date), ruleAt(date)].some((rule) => rule?.unit && rule.unit !== "fact")) continue;
       const read = (state, row) => state.habitMarksV2?.[`${id}:${row.date}`];
       const b = read(base, before), s = read(server, left), l = read(local, right);
       if (!b && !s && !l) continue;

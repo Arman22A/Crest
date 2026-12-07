@@ -81,9 +81,11 @@ export function parseAgentRequest(body: Json) {
 }
 
 export function executeAgentAction(original: Json, action: string, args: Json, now = new Date().toISOString()) {
+  const current = new Intl.DateTimeFormat("sv-SE", { timeZone: original.reminderTimezone || "Europe/Moscow",
+    year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(now));
   if (reads.has(action)) {
     const keys = organizer.periodKeys(args.start, args.end) as string[];
-    const { rowsFor, habits, valueFor, restFor } = readModel(original);
+    const { rowsFor, habits, valueFor, restFor } = readModel(original, current);
     if (action === "schedule.read") {
       const tasks = keys.flatMap((day) => {
         const rest = restFor(day);
@@ -94,8 +96,6 @@ export function executeAgentAction(original: Json, action: string, args: Json, n
       });
       return { result: { tasks: tasks.slice(0, 300), total: tasks.length } };
     }
-    const current = new Intl.DateTimeFormat("sv-SE", { timeZone: original.reminderTimezone || "Europe/Moscow",
-      year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(now));
     const analysis = organizer.analyze(keys, current, rowsFor, habits, valueFor, restFor);
     return { result: { planned: analysis.total, completed: analysis.done, schedulePercent: analysis.values[0],
       kpi: analysis.kpi, habits: analysis.habits, time: analysis.time,
@@ -113,7 +113,7 @@ export function executeAgentAction(original: Json, action: string, args: Json, n
     const source = plan(args.date);
     let index = source.tasks.findIndex((task: Json) => task.id === args.id);
     if (index < 0 && action !== "task.create" && calendar === "tasks") {
-      const virtual = readModel(original).rowsFor(args.date).find((row) => row.task.id === args.id && row.task.automaticHabit);
+      const virtual = readModel(original, current).rowsFor(args.date).find((row) => row.task.id === args.id && row.task.automaticHabit);
       if (virtual) {
         source.tasks.push(virtual.task);
         index = source.tasks.length - 1;
@@ -134,8 +134,24 @@ export function executeAgentAction(original: Json, action: string, args: Json, n
       const habitId = source.tasks[index].habitId;
       if (habitId) {
         const rule = payload.habitsV2?.[habitId]?.versions?.findLast((item: Json) => item.from <= args.date);
-        const marks = payload.habitMarksV2 ??= {};
-        marks[`${habitId}:${args.date}`] = { habitId, date: args.date, value: args.done ? rule?.amount || 1 : 0, updatedAt: now };
+        const habit = payload.habitsV2?.[habitId];
+        if (rule?.unit === "fact" && args.date <= current && (!habit.archivedAt || args.date < habit.archivedAt)) {
+          const marks = payload.habitMarksV2 ??= {};
+          const key = `${habitId}:${args.date}`;
+          marks[key] = { ...marks[key], habitId, date: args.date, value: args.done ? 1 : 0, updatedAt: now };
+          for (const [calendarId, other] of Object.entries(payload.calendarData) as [string, Json][]) {
+            for (const task of other.dayPlans?.[args.date]?.tasks || []) {
+              if (task.habitId !== habitId) continue;
+              if (calendarId === calendar) completed.tasks[task.id] = args.done;
+              else {
+                other.entries ??= {};
+                const day = other.entries[args.date] ??= { tasks: {} };
+                day.tasks[task.id] = args.done;
+                day.updatedAt = now;
+              }
+            }
+          }
+        }
       }
     } else if (action === "task.delete") {
       const [removed] = source.tasks.splice(index, 1);
@@ -186,12 +202,21 @@ export function executeAgentAction(original: Json, action: string, args: Json, n
       const versions = args.habit.versions;
       if (old && (!Array.isArray(versions) || old.versions.some((rule: Json) =>
         !versions.some((candidate: Json) => JSON.stringify(rule) === JSON.stringify(candidate))))) throw conflict();
+      if (old && (versions.some((candidate: Json) => candidate.from < current &&
+        !old.versions.some((rule: Json) => JSON.stringify(rule) === JSON.stringify(candidate))) ||
+        (Object.values(payload.habitMarksV2 || {}) as Json[]).some((mark) => mark.habitId === old.id &&
+          JSON.stringify(organizer.habitRule(old, mark.date)) !== JSON.stringify(organizer.habitRule(args.habit, mark.date))))) throw conflict();
       habits[args.habit.id] = { ...args.habit, updatedAt: now };
       result.id = args.habit.id;
     } else {
       if (!habits[args.id]) throw missing();
+      const habit = habits[args.id];
+      const rule = organizer.habitRule(habit, args.date);
+      if (args.date > current || !rule || (habit.archivedAt && args.date >= habit.archivedAt) ||
+        (rule.unit === "fact" && args.value > 1)) throw conflict();
       const marks = payload.habitMarksV2 ??= {};
-      marks[`${args.id}:${args.date}`] = { habitId: args.id, date: args.date, value: args.value, updatedAt: now };
+      const key = `${args.id}:${args.date}`;
+      marks[key] = { ...marks[key], habitId: args.id, date: args.date, value: args.value, updatedAt: now };
     }
   } else {
     const periods = payload.restV2 ??= {};
@@ -209,15 +234,17 @@ export function executeAgentAction(original: Json, action: string, args: Json, n
   return { result, payload: validateProgressPayload(payload) };
 }
 
-function readModel(payload: Json) {
+function readModel(payload: Json, current: string) {
   const habits = Object.values(payload.habitsV2 || {}) as Json[];
   const calendars = Object.entries(payload.calendarData || {}) as [string, Json][];
   const rests = Object.values(payload.restV2 || {}) as Json[];
   const restFor = (day: string) => rests.find((rest) => !rest.cancelled && rest.start <= day && day <= rest.end);
   const valueFor = (habit: Json, day: string) => {
+    if (day > current) return 0;
     const mark = payload.habitMarksV2?.[`${habit.id}:${day}`];
     if (mark) return mark.value;
-    return calendars.some(([, store]) => (store.dayPlans?.[day]?.tasks || []).some((task: Json) =>
+    return (organizer.habitRule(habit, day)?.unit || "fact") === "fact" &&
+      calendars.some(([, store]) => (store.dayPlans?.[day]?.tasks || []).some((task: Json) =>
       task.habitId === habit.id && store.entries?.[day]?.tasks?.[task.id])) ? 1 : 0;
   };
   const cache = new Map<string, { task: Json, calendar: string, done: boolean }[]>();
@@ -226,8 +253,10 @@ function readModel(payload: Json) {
     if (prior) return prior;
     const rows = calendars.flatMap(([calendar, data]) => (data.dayPlans?.[day]?.tasks || []).map((task: Json) => {
       const habit = habits.find((item) => item.id === task.habitId);
-      const done = habit ? valueFor(habit, day) >= (organizer.habitRule(habit, day)?.amount || 1)
-        : data.entries?.[day]?.tasks?.[task.id] === true;
+      const rule = habit && organizer.habitRule(habit, day);
+      const explicit = data.entries?.[day]?.tasks?.[task.id];
+      const done = habit && (rule?.unit === "fact" || typeof explicit !== "boolean")
+        ? valueFor(habit, day) >= (rule?.amount || 1) : explicit === true;
       return { task, calendar, done };
     })) as { task: Json, calendar: string, done: boolean }[];
     const present = new Set(rows.map(({ task }) => task.habitId));

@@ -3266,6 +3266,8 @@ html:is([data-accent="gold"], [data-accent="sky"]) .analytics-periods button.sec
 .crest-dismiss.icon-button:hover { color: var(--ink); background: var(--panel-soft); }
 .calendar-date-actions { width: min(270px, calc(100% - 24px)); }
 .schedule-task-actions button { display: flex; align-items: center; gap: 10px; padding: 0 3px; font-size: 14px; }
+.schedule-task-actions button[hidden] { display: none; }
+.habit-metrics strong { overflow-wrap: anywhere; }
 .calendar-date-actions button:last-child { color: var(--ink); }
 .calendar-date-actions button:last-child:hover { color: var(--accent); background: transparent; }
 html[data-theme="dark"] .schedule-task-actions button:not([data-task-action="delete"]) img { filter: invert(1); }

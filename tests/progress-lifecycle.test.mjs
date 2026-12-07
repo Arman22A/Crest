@@ -154,6 +154,33 @@ test("offline edit survives closing and reopening and reaches another device aft
   assert.deepEqual(ids, ["offline-A", "online-B", "work"]);
 });
 
+test("two devices keep a quantitative observation and separate task check through revision conflict and reload", async () => {
+  const normalized = harness(new Map([[userKey, JSON.stringify(v1())]]), null, { preview: true }).exportProgressState();
+  const store = normalized.calendarData.tasks;
+  store.dayPlans[date].tasks.push({ ...task("reading"), habitId: "reading" });
+  store.entries[date].tasks.reading = true;
+  normalized.habitsV2.reading = { id: "reading", name: "Reading", versions: [
+    { from: date, frequency: "daily", days: [], every: 1, unit: "minutes", amount: 20, mode: "manual" }
+  ] };
+  normalized.habitMarksV2["reading:" + date] = { habitId: "reading", date, value: 20 };
+  const diskA = new Map(), diskB = new Map();
+  const server = rpcServer(normalized);
+  let a = harness(diskA, server);
+  const b = harness(diskB, server);
+  await a.pullCloudState(); await b.pullCloudState();
+  a.state.calendarData.tasks.entries[date].tasks.reading = false;
+  await a.saveState();
+  b.state.habitMarksV2["reading:" + date].value = 45;
+  await b.saveState(); assert.equal(await b.pushCloudState(), true);
+  a = harness(diskA, server);
+  assert.equal(await a.pullCloudState({ auto: true }), true, a.status());
+  assert.equal(await b.pullCloudState(), true);
+  for (const device of [a, b]) {
+    assert.equal(device.state.habitMarksV2["reading:" + date].value, 45);
+    assert.equal(device.state.calendarData.tasks.entries[date].tasks.reading, false);
+  }
+});
+
 test("an edit made before the first request reports success remains pending for a second acknowledgement", async () => {
   const normalized = harness(new Map([[userKey, JSON.stringify(v1())]]), null, { preview: true }).exportProgressState();
   let a;

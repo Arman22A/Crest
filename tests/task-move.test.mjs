@@ -87,11 +87,14 @@ for (const [unit, amount, target] of [["minutes", 20, 45], ["count", 4, 9], ["fa
   });
 }
 
-test("linked move cannot turn a recorded incomplete day into a completion", () => {
+test("moving a checked quantitative task does not complete the target habit or erase either measurement", () => {
   const { context, run, saves } = fixture({ rule: { unit: "minutes", amount: 20 }, target: 5 });
   run();
-  assert.match(context.taskDateError.textContent, /другим статусом/);
   assert.equal(saves(), 0);
+  context.confirmHabitMove.onclick();
+  assert.equal(saves(), 1);
+  assert.equal(context.state.habitMarksV2["habit-1:2026-11-30"].value, 5);
+  assert.equal(context.state.habitMarksV2["habit-1:2026-12-06"].value, 20);
 });
 
 test("moving a completed task into the past preserves its identity and both days' details", () => {

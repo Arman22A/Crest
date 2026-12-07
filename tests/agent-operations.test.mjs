@@ -71,3 +71,20 @@ test("agent and analytics share recurring habits and the five calculation areas"
   assert.equal(result.restDays, 0);
   assert.equal(result.time[0].minutes, 1440);
 });
+
+test("agent completion of one quantitative task leaves the actual result and other tasks alone", () => {
+  const data = fixture();
+  const plan = data.calendarData.tasks.dayPlans[from];
+  plan.tasks[0].habitId = "read";
+  plan.tasks.push({ ...plan.tasks[0], id: "second" });
+  data.calendarData.tasks.entries[from].tasks.second = true;
+  data.habitsV2 = { read: { id: "read", name: "Reading", versions: [
+    { from, frequency: "daily", days: [], every: 1, unit: "minutes", amount: 20, mode: "manual" }
+  ] } };
+  data.habitMarksV2 = { [`read:${from}`]: { habitId: "read", date: from, value: 45, updatedAt: now } };
+  const { payload } = executeAgentAction(data, "task.complete", { date: from, id: "original", done: false }, now);
+  assert.deepEqual(payload.habitMarksV2, data.habitMarksV2);
+  const { result } = executeAgentAction(payload, "schedule.read", { start: from, end: from }, now);
+  assert.deepEqual(result.tasks.map(({ done }) => done), [false, true]);
+  assert.throws(() => executeAgentAction(payload, "habit.manage", { id: "read", date: "2026-12-07", value: 49 }, now));
+});
