@@ -40,7 +40,7 @@ function harness(disk, rpc, { preview = false } = {}) {
     state, storageKey: userKey, bootstrapUserId: preview ? null : "test", localPreview: preview,
     navigator: { locks: sharedLocks(disk) }, sharedProgressText, tabSnapshot: structuredClone(state),
     progressSync: globalThis.CrestProgressSync, organizer: globalThis.CrestOrganizer, structuredClone, calendarBlue: "#286fb4",
-    today: new Date(date + "T12:00:00Z"), selectedKey: date, organizerPage: "calendar", activeModal: null,
+    today: new Date(date + "T12:00:00Z"), selectedKey: date, organizerPage: "calendar", organizerSearch: { open: false }, activeModal: null,
     isCloudBusy: false, isApplyingCloud: false, cloudSaveTimer: null, cloudPullTimer: null, notesCloudSaveTimer: null,
     plannedDays: [{ key: date, tasks: [task("starter")], focus: "starter", date: new Date(date + "T12:00:00Z") }],
     localStorage: { setItem: (key, value) => disk.set(key, value), getItem: (key) => disk.get(key) ?? null },

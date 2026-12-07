@@ -115,6 +115,48 @@
     return keys;
   }
 
+  function disciplineStreak(current, lower, habits, tasksFor, valueFor, restFor) {
+    const activeRule = (habit, key) => habit.archivedAt && key >= habit.archivedAt ? null : habitRule(habit, key);
+    function missedClosedCycle(end) {
+      const month = habitCycle({ frequency: "monthly" }, end);
+      const week = habitCycle({ frequency: "weekly" }, end);
+      for (const [frequency, cycle] of [["weekly", week], ["monthly", month]]) {
+        if (cycle.end !== end) continue;
+        const dates = periodKeys(cycle.start, end);
+        for (const habit of habits) {
+          let weightedTarget = 0;
+          let completions = 0;
+          for (const date of dates) {
+            const rule = activeRule(habit, date);
+            if (rule?.frequency !== frequency) continue;
+            // Versioned rules contribute only on the days for which they were in effect.
+            weightedTarget += rule.every;
+            if (valueFor(habit, date) >= rule.amount) completions++;
+          }
+          if (completions < Math.ceil(weightedTarget / cycle.days)) return true;
+        }
+      }
+      return false;
+    }
+
+    let count = 0;
+    for (let key = current; key >= lower; key = shift(key, -1)) {
+      if (key !== current && missedClosedCycle(key)) break;
+      const required = habits.flatMap((habit) => {
+        const rule = activeRule(habit, key);
+        return due(rule, key) ? [{ habit, rule }] : [];
+      });
+      const resting = restFor(key);
+      const tasks = resting ? [] : tasksFor(key);
+      if (resting && !required.length) continue;
+      const hasWork = tasks.length || required.length;
+      if (hasWork && tasks.every(({ done }) => done) &&
+          required.every(({ habit, rule }) => valueFor(habit, key) >= rule.amount)) count++;
+      else if (key !== current) break;
+    }
+    return count;
+  }
+
   function timeDistribution(keys, rowsFor, intervalFor, current = keys.at(-1)) {
     const minutes = keys.length * 1440;
     if (!minutes) return [];
@@ -207,6 +249,6 @@
       restDays: rests.length, elapsed: elapsed.length, restPeriods: new Set(rests.map(({ id }) => id)).size };
   }
 
-  globalThis.CrestOrganizer = { shift, weekday, weighted, ratio, stability, habitRule, due, autoDue, habitTotals,
+  globalThis.CrestOrganizer = { shift, weekday, weighted, ratio, stability, habitRule, due, autoDue, habitTotals, disciplineStreak,
     periodKeys, timeDistribution, interval, analyze, scheduleRowCounts, compareKpi, kpiMethodVersion };
 })();

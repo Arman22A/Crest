@@ -1472,6 +1472,7 @@
     today = nextToday;
     renderCalendar();
     renderStats();
+    if (organizerSearch.open) organizerSearch.dispatchEvent(new Event("search-data-change"));
     if (organizerPage === "analytics") renderAnalytics();
     return true;
   }
@@ -2460,6 +2461,8 @@
         renderStats();
       });
       const taskButton = row.querySelector(".task-content-button");
+      row.dataset.taskId = task.id;
+      row.dataset.calendarId = calendarId;
       taskButton.addEventListener("click", () => openTaskActions(taskButton, task.id, calendarId));
       taskButton.addEventListener("contextmenu", (event) => {
         event.preventDefault();
@@ -2528,9 +2531,7 @@
       type: "habit", meta: "", startTime: "", endTime: "", automaticHabit: true };
   }
 
-  function agendaRows(key, { includeRestHidden = false } = {}) {
-    const rows = storedAgendaRows(key);
-    const habits = allHabits();
+  function appendAutomaticHabitRows(rows, key, habits) {
     const present = new Set(rows.map(({ calendarId, task }) => legacyHabitId(calendarId, task)));
     for (const habit of habits) {
       const rule = organizer.habitRule(habit, key);
@@ -2540,6 +2541,12 @@
       if (state.habitMarksV2[`${habit.id}:${key}`]?.skipSchedule) continue;
       rows.push({ id: task.id, task, calendarId: "tasks", done: false });
     }
+  }
+
+  function agendaRows(key, { includeRestHidden = false } = {}) {
+    const rows = storedAgendaRows(key);
+    const habits = allHabits();
+    appendAutomaticHabitRows(rows, key, habits);
     const rest = includeRestHidden ? null : restFor(key);
     return rows.filter(({ task, calendarId }) => taskVisibleDuringRest(task, calendarId, rest)).map((row) => {
       const id = legacyHabitId(row.calendarId, row.task);
@@ -2581,33 +2588,26 @@
   }
 
   function disciplineStreak() {
-    let count = 0;
-    const current = formatKey(today);
-    const lower = earliestOrganizerDate();
-    for (let key = current; key >= lower; key = organizer.shift(key, -1)) {
-      const rows = agendaRows(key);
-      const rest = restFor(key);
-      if (rest) {
-        const required = allHabits().filter((habit) =>
-          (!habit.archivedAt || key < habit.archivedAt) && organizer.due(organizer.habitRule(habit, key), key));
-        if (!required.length) continue;
-        if (required.every((habit) => habitValue(habit, key) >= organizer.habitRule(habit, key).amount)) count++;
-        else if (key !== current) break;
-      } else if (rows.length && rows.every((row) => row.done)) {
-        count++;
-      } else if (key !== current) break;
-    }
-    return count;
+    const habits = allHabits();
+    const ids = new Set(habits.map(({ id }) => id));
+    const cache = new Map();
+    const rowsFor = (key) => {
+      if (!cache.has(key)) cache.set(key, storedAgendaRows(key));
+      return cache.get(key);
+    };
+    return organizer.disciplineStreak(formatKey(today), earliestOrganizerDate(habits), habits,
+      (key) => rowsFor(key).filter(({ task, calendarId }) => !ids.has(legacyHabitId(calendarId, task))),
+      (habit, key) => habitValue(habit, key, rowsFor(key)), restFor);
   }
 
-  function earliestOrganizerDate() {
+  function earliestOrganizerDate(habits = allHabits()) {
     const keys = [formatKey(today)];
     if (state.useStarterTemplate) keys.push(formatKey(planStartDate));
     for (const calendar of calendars()) {
       const store = calendarStore(calendar.id);
       keys.push(...Object.keys(store.dayPlans), ...Object.keys(store.entries));
     }
-    keys.push(...allHabits().flatMap((habit) => habit.versions.map((rule) => rule.from)));
+    keys.push(...habits.flatMap((habit) => habit.versions.map((rule) => rule.from)));
     keys.push(...Object.values(state.restV2).filter((item) => !item.cancelled).map((item) => item.start));
     return keys.filter(isDateKey).sort()[0];
   }
@@ -2809,16 +2809,20 @@
     };
   }
 
-  function openHabitInfo(habit) {
-    const rule = organizer.habitRule(habit, formatKey(today)) || habit.versions.at(-1);
+  function habitFrequencyLabel(rule) {
     const frequency = {
       daily: "Ежедневно", weekly: `${rule.every} раз в неделю`, monthly: `${rule.every} раз в месяц`,
       interval: `Интервал: ${rule.every} дн.`,
       weekdays: (rule.days || []).map((day) => ["Пн","Вт","Ср","Чт","Пт","Сб","Вс"][day]).join(", ")
     };
+    return frequency[rule.frequency];
+  }
+
+  function openHabitInfo(habit) {
+    const rule = organizer.habitRule(habit, formatKey(today)) || habit.versions.at(-1);
     const measure = { fact: "Да / нет", minutes: `${rule.amount} мин`, count: `${rule.amount} раз` };
     const mode = { private: "Только привычки", manual: "Вручную", auto: "Автоматически" };
-    const fields = [["Название", habit.name], ["Повторение", frequency[rule.frequency]], ["Измерение", measure[rule.unit]],
+    const fields = [["Название", habit.name], ["Повторение", habitFrequencyLabel(rule)], ["Измерение", measure[rule.unit]],
       ["Расписание", mode[rule.mode]]];
     showOrganizerDialog("Информация о привычке", `<dl class="habit-info-fields">${fields.map(([label, value]) =>
       `<div><dt>${label}</dt><dd>${escapeHtml(value || "—")}</dd></div>`).join("")}</dl>
@@ -3315,65 +3319,155 @@
     return false;
   }
 
-  function openOrganizerSearch() {
+  function searchRecords(current) {
+    const records = [];
+    const calendarsById = new Map(calendars().map((calendar) => [calendar.id, calendar]));
+    const categories = new Map(taskTypes().map(({ id, name }) => [id, name]));
+    const habits = allHabits();
+    const seen = new Set();
+    const addTask = (task, calendarId, key) => {
+      const identity = JSON.stringify([key, calendarId, task.id]);
+      if (seen.has(identity)) return;
+      seen.add(identity);
+      const category = categories.get(task.type) || taskTypeById(task.type).name;
+      const calendar = calendarsById.get(calendarId)?.name || "";
+      const { start, end } = taskScheduleTime(task);
+      records.push({ kind: "tasks", key, calendarId, category, calendar, start, end, task, title: task.title,
+        text: `${task.title} ${task.meta || ""} ${category} ${calendar}`.normalize("NFC").toLocaleLowerCase("ru") });
+    };
+    const starterDates = state.useStarterTemplate ? plannedDays.map(({ key }) => key) : [];
+    for (const { id } of calendarsById.values()) {
+      const { dayPlans } = calendarStore(id);
+      for (const key of new Set([...Object.keys(dayPlans), ...starterDates])) {
+        if (!isDateKey(key)) continue;
+        const tasks = dayPlans[key]?.tasks ?? dayForKey(key, id).tasks;
+        for (const task of tasks) addTask(task, id, key);
+      }
+    }
+
+    // Virtual rows have a fixed upcoming window; an older occurrence is indexed if it has a record.
+    const virtualDates = new Set(organizer.periodKeys(current, organizer.shift(current, 30)));
+    for (const { date } of Object.values(state.habitMarksV2)) if (isDateKey(date)) virtualDates.add(date);
+    for (const key of virtualDates) {
+      const rows = storedAgendaRows(key);
+      const firstVirtual = rows.length;
+      appendAutomaticHabitRows(rows, key, habits);
+      for (const { calendarId, task } of rows.slice(firstVirtual)) addTask(task, calendarId, key);
+    }
+    for (const habit of habits) {
+      const rule = habit.versions.at(-1);
+      const schedule = rule && habitFrequencyLabel(rule);
+      records.push({ kind: "habits", key: habit.archivedAt || rule?.from || "", habit, title: habit.name,
+        text: `${habit.name} ${schedule || ""}`.normalize("NFC").toLocaleLowerCase("ru") });
+    }
+    return records.sort((a, b) => b.key.localeCompare(a.key) || b.kind.localeCompare(a.kind) ||
+      (a.start || "").localeCompare(b.start || "") || a.title.localeCompare(b.title, "ru"));
+  }
+
+  function openSearchTask(record) {
+    const { task, key, calendarId, category, calendar, start, end } = record;
+    dateSelection = null;
+    openDay(key);
+    showOrganizerPage("calendar");
+    const rest = restFor(key);
+    if (rest && !taskVisibleDuringRest(task, calendarId, rest)) {
+      const date = dayForKey(key).date;
+      showOrganizerDialog(task.title, `<div class="organizer-form search-task-context">
+        <p><strong>Задача скрыта на время отдыха</strong></p>
+        <p>${escapeHtml([`${formatDate(date)} ${date.getFullYear()}`, start && (end ? `${start}–${end}` : start), category, calendar].filter(Boolean).join(" · "))}</p>
+        ${task.meta ? `<p>${escapeHtml(task.meta)}</p>` : ""}</div>`);
+      return;
+    }
+    const row = Array.from(taskList.children).find((item) => item.dataset.taskId === task.id && item.dataset.calendarId === calendarId);
+    row?.querySelector(".task-content-button")?.focus();
+  }
+
+  function openOrganizerSearch(event) {
+    if (organizerSearch.open) return;
+    const trigger = event.currentTarget;
     organizerSearch.innerHTML = `<form method="dialog" class="organizer-dialog-head"><h2 id="organizerSearchTitle">Поиск</h2>
       <button class="icon-button crest-dismiss" aria-label="Закрыть" title="Закрыть"></button></form>
-      <div class="organizer-search-field"><input class="organizer-search-input" type="search" aria-label="Поиск" placeholder="Поиск" autofocus>
+      <div class="organizer-search-field"><input class="organizer-search-input" type="search" aria-label="Поиск" placeholder="Поиск" autocomplete="off" enterkeyhint="search" autofocus>
       <button class="icon-button crest-dismiss" type="button" data-clear-search aria-label="Очистить поиск" title="Очистить поиск" hidden></button></div>
       <div class="organizer-search-filters" role="group" aria-label="Тип результатов">
         <button type="button" class="secondary-button compact-button" data-search-kind="all" aria-pressed="true">Все</button>
         <button type="button" class="secondary-button compact-button" data-search-kind="tasks" aria-pressed="false">Дела</button>
         <button type="button" class="secondary-button compact-button" data-search-kind="habits" aria-pressed="false">Привычки</button>
       </div>
-      <div class="organizer-search-results"></div>`;
-    organizerSearch.showModal();
+      <p class="organizer-search-count" role="status" aria-live="polite"></p>
+      <div class="organizer-search-results"></div>
+      <nav class="organizer-search-pagination" aria-label="Страницы результатов" hidden>
+        <button type="button" class="secondary-button" data-search-page="-1">Назад</button>
+        <span></span>
+        <button type="button" class="secondary-button" data-search-page="1">Далее</button>
+        <button type="button" class="secondary-button" data-search-last>Последняя</button>
+      </nav>`;
     const input = organizerSearch.querySelector("input");
     const clear = organizerSearch.querySelector("[data-clear-search]");
-    clear.onclick = () => { input.value = ""; render(); input.focus(); };
+    const count = organizerSearch.querySelector('[role="status"]');
+    const results = organizerSearch.querySelector(".organizer-search-results");
+    const pagination = organizerSearch.querySelector(".organizer-search-pagination");
+    const previous = pagination.querySelector('[data-search-page="-1"]');
+    const next = pagination.querySelector('[data-search-page="1"]');
+    const last = pagination.querySelector("[data-search-last]");
+    const pageSize = 50;
+    let records, matches = [], page = 0, destination;
     let kind = "all";
-    const render = () => {
-      const query = input.value.trim().toLocaleLowerCase("ru");
-      clear.hidden = !input.value;
-      const results = organizerSearch.querySelector(".organizer-search-results");
-      results.replaceChildren();
-      if (!query) return;
-      const keys = new Set();
-      for (const { id } of calendars()) {
-        const store = calendarStore(id);
-        for (const key of [...Object.keys(store.dayPlans), ...Object.keys(store.entries)]) if (isDateKey(key)) keys.add(key);
-      }
-      if (state.useStarterTemplate) for (const { key } of plannedDays) keys.add(key);
-      const matches = (text) => text.toLocaleLowerCase("ru").includes(query);
-      const add = (title, detail, action) => {
+    const pageCount = () => Math.ceil(matches.length / pageSize);
+    const renderPage = () => {
+      const fragment = document.createDocumentFragment();
+      for (const record of matches.slice(page * pageSize, (page + 1) * pageSize)) {
+        const { habit, task, title, key, calendarId, category, calendar, start, end } = record;
+        const date = task && dayForKey(key).date;
+        const details = habit ? [habit.archivedAt ? "Привычка в архиве" : "Привычка"]
+          : [`Дело · ${formatDate(date)} ${date.getFullYear()}`, start && (end ? `${start}–${end}` : start),
+            category, calendar === category ? "" : calendar, !taskVisibleDuringRest(task, calendarId, restFor(key)) && "Скрыта на время отдыха"];
         const button = document.createElement("button");
         button.type = "button";
+        const detail = details.filter(Boolean).join(" · ");
         button.innerHTML = `<strong>${escapeHtml(title)}</strong><small>${escapeHtml(detail)}</small>`;
-        button.onclick = () => { organizerSearch.close(); action(); };
-        results.appendChild(button);
-      };
-      for (const key of kind === "habits" ? [] : Array.from(keys).sort().reverse()) {
-        for (const { task } of agendaRows(key, { includeRestHidden: true })) {
-          const type = taskTypeById(task.type).name;
-          if (matches(`${task.title} ${task.meta || ""} ${type}`)) {
-            const day = dayForKey(key).date;
-            add(task.title, `Дело · ${formatDate(day)} ${day.getFullYear()}`, () => {
-              dateSelection = null;
-              openDay(key);
-              showOrganizerPage("calendar");
-            });
-          }
-          if (results.childElementCount >= 100) break;
-        }
-        if (results.childElementCount >= 100) break;
+        button.onclick = () => {
+          destination = () => {
+            if (task) openSearchTask(record);
+            else {
+              openedHabitId = habit.id;
+              habitHistoryDate = formatKey(today);
+              showOrganizerPage("habits");
+              habitSpace.querySelector("[data-habits-back]")?.focus();
+            }
+          };
+          organizerSearch.close();
+        };
+        fragment.appendChild(button);
       }
-      for (const habit of kind === "tasks" ? [] : allHabits().filter((item) => matches(item.name))) {
-        add(habit.name, habit.archivedAt ? "Привычка в архиве" : "Привычка", () => {
-          openedHabitId = habit.id; habitHistoryDate = formatKey(today); showOrganizerPage("habits");
-        });
-      }
-      if (!results.childElementCount) results.textContent = "Ничего не найдено";
+      results.replaceChildren(fragment);
+      pagination.hidden = pageCount() <= 1;
+      pagination.querySelector("span").textContent = `${page + 1} / ${pageCount()}`;
+      previous.disabled = page === 0;
+      next.disabled = last.disabled = page + 1 >= pageCount();
     };
-    input.addEventListener("input", render);
+    const render = () => {
+      const query = input.value.trim().normalize("NFC").toLocaleLowerCase("ru");
+      clear.hidden = !input.value;
+      if (query && !records) records = searchRecords(formatKey(today));
+      matches = query ? records.filter((record) => (kind === "all" || kind === record.kind) && record.text.includes(query)) : [];
+      page = 0;
+      count.textContent = !query ? "" : matches.length ? `Найдено: ${matches.length.toLocaleString("ru")}` : "Ничего не найдено";
+      renderPage();
+    };
+    const refresh = () => { records = undefined; render(); };
+    const changePage = (index) => {
+      page = index;
+      renderPage();
+      results.querySelector("button")?.focus();
+    };
+    previous.onclick = () => changePage(page - 1);
+    next.onclick = () => changePage(page + 1);
+    last.onclick = () => changePage(pageCount() - 1);
+    clear.onclick = () => { input.value = ""; render(); input.focus(); };
+    input.addEventListener("input", (e) => { if (!e.isComposing) render(); });
+    input.addEventListener("compositionend", render);
+    organizerSearch.addEventListener("search-data-change", refresh);
     organizerSearch.querySelectorAll("[data-search-kind]").forEach((button) => {
       button.onclick = () => {
         kind = button.dataset.searchKind;
@@ -3383,6 +3477,25 @@
         render();
       };
     });
+    const viewport = window.visualViewport;
+    const fitViewport = () => {
+      if (!viewport) return;
+      organizerSearch.style.setProperty("--search-keyboard", `${Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)}px`);
+      organizerSearch.style.setProperty("--search-viewport-top", `${viewport.offsetTop}px`);
+    };
+    organizerSearch.addEventListener("close", () => {
+      viewport?.removeEventListener("resize", fitViewport);
+      viewport?.removeEventListener("scroll", fitViewport);
+      organizerSearch.removeEventListener("search-data-change", refresh);
+      if (screenLocked || appRoot.inert || organizerSearch.open) return;
+      if (destination) destination();
+      else trigger?.focus({ preventScroll: true });
+    }, { once: true });
+    viewport?.addEventListener("resize", fitViewport);
+    viewport?.addEventListener("scroll", fitViewport);
+    fitViewport();
+    organizerSearch.showModal();
+    input.focus({ preventScroll: true });
   }
 
   function haptic() {
@@ -4613,6 +4726,7 @@
     renderCalendarNavigation();
     renderCalendar();
     renderStats();
+    if (organizerSearch.open) organizerSearch.dispatchEvent(new Event("search-data-change"));
     renderGoals();
     renderCalendarSettings();
     renderTaskTypeSettings();
@@ -5200,7 +5314,7 @@
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("sw.js?v=2.0-dev.20").then((registration) => registration.update()).catch(() => {});
+      navigator.serviceWorker.register("sw.js?v=2.0-dev.21").then((registration) => registration.update()).catch(() => {});
     });
   }
 })();
