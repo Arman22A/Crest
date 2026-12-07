@@ -46,8 +46,10 @@ for (const [engine, type] of [["chromium", chromium], ["webkit", webkit]]) {
   if (requestedEngine && requestedEngine !== engine) continue;
   const browser = await type.launch(engine === "chromium" ? { channel: "chromium" } : {});
   try {
-    for (const width of [390, 1440]) for (const theme of ["light", "dark"]) await searchUi(browser, engine, width, theme);
-    await longHistory(browser, engine);
+    if (!process.argv.includes("--streak-only")) {
+      for (const width of [390, 1440]) for (const theme of ["light", "dark"]) await searchUi(browser, engine, width, theme);
+      await longHistory(browser, engine);
+    }
     await seriesAndMotion(browser, engine);
   } finally { await browser.close(); }
 }
@@ -209,7 +211,7 @@ async function seriesAndMotion(browser, engine) {
   const html = await readFile(new URL("../index.html",import.meta.url), "utf8");
   assert.match(html,/M40 2 C39 25 72 38 69 60/);
   for (const [days, color] of [[0,"231, 182, 83"],[1,"237, 121, 64"],[7,"67, 139, 250"]]) {
-    const rows = Array.from({length:days},(_,i)=>[shift(today,-i),task("done-"+i),true]);
+    const rows = Array.from({length:days},(_,i)=>[shift(today,-1-i),task("done-"+i),true]);
     const a=await open(browser,fixture(rows),{ theme:days ? "dark" : "light" });
     try {
       assert.equal(await a.p.locator("#topStreakScore").textContent(),String(days));
@@ -222,9 +224,20 @@ async function seriesAndMotion(browser, engine) {
   }
   for (const motion of ["no-preference","reduce"]) {
     const rows = [[today,task("Продлить"),false],...Array.from({length:6},(_,i)=>[shift(today,-1-i),task("done-"+i),true])];
-    const a=await open(browser,fixture(rows),{theme:"dark",motion});
+    const a=await open(browser,fixture(rows),{
+      theme:motion === "reduce" ? "light" : "dark", width:motion === "reduce" ? 1440 : 390,
+      motion, at:"2026-12-07T20:59:20Z"
+    });
     try {
-      await a.p.getByRole("button",{name:"Выполнить задачу: Продлить"}).click();
+      const score = a.p.locator("#topStreakScore");
+      for (const name of ["Выполнить задачу: Продлить", "Снять отметку: Продлить", "Выполнить задачу: Продлить"]) {
+        await a.p.getByRole("button",{name}).click();
+        assert.equal(await score.textContent(),"6");
+        assert.equal(await a.p.locator("#streakFlame").evaluate(n=>n.getAnimations().some(x=>x.animationName==="streak-burn")),false);
+      }
+      await shot(a.p,"before-midnight-"+motion+"-"+engine,".topbar");
+      await a.p.clock.fastForward(61_000);
+      assert.equal(await a.p.locator(".day-cell.is-today").getAttribute("data-date"),"2026-12-08");
       assert.equal(await a.p.locator("#topStreakScore").textContent(),"7");
       const effect = await a.p.locator("#streakFlame").evaluate(n=>{
         const flame = n.getAnimations().find(x=>x.animationName==="streak-burn");
@@ -244,7 +257,10 @@ async function seriesAndMotion(browser, engine) {
         assert.match(effect.glow,/67, 139, 250/);
         await shot(a.p,"blue-animation-"+engine,".topbar");
       }
+      await shot(a.p,"after-midnight-"+motion+"-"+engine,".topbar");
+      await a.p.reload();
+      assert.equal(await score.textContent(),"7");
     } finally { await a.close(); }
   }
-  console.log("PASS",engine,"partial 2/4, Moscow midnight, colors across six accents, glowing blue sparks, reduced motion");
+  console.log("PASS",engine,"partial 2/4, complete/undo/complete before Moscow midnight, 6->7 only after midnight and reload, three colors, blue sparks, reduced motion");
 }
