@@ -61,6 +61,7 @@
   let editingTaskId = null;
   let editingTaskCalendarId = "tasks";
   let calendarTouchStart = null;
+  let calendarTouchClickBlockedUntil = 0;
   let dateWatchTimer = null;
   let notesCloudSaveTimer = null;
   let isNotesComposing = false;
@@ -247,7 +248,8 @@
   document.querySelector("#cancelCalendarSelection").onclick = cancelDateSelection;
   selectionConfirm.onclick = confirmDateSelection;
   taskChallengeInput.onchange = updateTaskChallengeNote;
-  window.addEventListener("resize", () => dateActions.hidePopover?.());
+  window.addEventListener("resize", cancelCalendarPress);
+  window.addEventListener("scroll", cancelCalendarPress, { capture: true, passive: true });
   dateActions.addEventListener("toggle", () => {
     if (!dateActions.matches(":popover-open")) {
       const previous = calendarGrid.querySelector('[aria-expanded="true"]');
@@ -258,7 +260,10 @@
   calendarGrid.addEventListener("touchstart", handleCalendarTouchStart, { passive: true });
   calendarGrid.addEventListener("touchmove", handleCalendarTouchMove, { passive: false });
   calendarGrid.addEventListener("touchend", handleCalendarTouchEnd, { passive: false });
-  calendarGrid.addEventListener("touchcancel", () => { calendarTouchStart = null; });
+  calendarGrid.addEventListener("touchcancel", () => {
+    cancelCalendarPress();
+    calendarTouchStart = null;
+  });
   window.addEventListener("resize", () => requestAnimationFrame(() => centerActiveCalendarTab("auto")));
   avatarButton.addEventListener("click", () => photoInput.click());
   changePhotoButton.addEventListener("click", () => photoInput.click());
@@ -1748,7 +1753,7 @@
   }
 
   function renderCalendar() {
-    dateActions.hidePopover?.();
+    cancelCalendarPress();
     renderDateSelection();
     document.querySelectorAll("[data-calendar-scale]").forEach((button) => {
       button.setAttribute("aria-pressed", String(calendarScale === button.dataset.calendarScale));
@@ -1806,21 +1811,15 @@
         </span>
       `;
       button.addEventListener("click", (event) => {
+        if (event.detail && calendarEventIsTouch(event) && performance.now() < calendarTouchClickBlockedUntil) return;
         if (dateSelection) { pickCalendarDate(day.key); return; }
         openDay(day.key);
-        openDateActions(day.key, { keyboard: event.detail === 0 });
+        if (event.detail === 0) calendarGrid.querySelector(`[data-date="${day.key}"]`)?.focus({ preventScroll: true });
       });
       button.addEventListener("contextmenu", (event) => {
         event.preventDefault();
-        if (!dateSelection) openDateActions(day.key, { keyboard: true });
+        if (!dateSelection && !calendarEventIsTouch(event)) openDateActions(day.key);
       });
-      let longPress;
-      button.addEventListener("pointerdown", (event) => {
-        if (event.pointerType === "touch" && !dateSelection) longPress = setTimeout(() => openDateActions(day.key), 550);
-      });
-      for (const event of ["pointerup", "pointercancel", "pointerleave", "touchmove"]) {
-        button.addEventListener(event, () => clearTimeout(longPress), { passive: true });
-      }
       button.addEventListener("keydown", (event) => {
         if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
           event.preventDefault();
@@ -1935,7 +1934,22 @@
     } else openDay(formatKey(today));
   }
 
+  function calendarEventIsTouch(event) {
+    return event.pointerType === "touch" || event.sourceCapabilities?.firesTouchEvents ||
+      (!event.pointerType && (calendarTouchStart || performance.now() < calendarTouchClickBlockedUntil));
+  }
+
+  function cancelCalendarPress() {
+    if (calendarTouchStart) {
+      clearTimeout(calendarTouchStart.pressTimer);
+      calendarTouchStart.cancelled = true;
+    }
+    dateActions.hidePopover?.();
+  }
+
   function handleCalendarTouchStart(event) {
+    clearTimeout(calendarTouchStart?.pressTimer);
+    if (calendarTouchStart?.opened) dateActions.hidePopover?.();
     if (event.touches.length === 2) {
       const distance = calendarPinchDistance(event.touches);
       calendarTouchStart = { distance, initialDistance: distance };
@@ -1946,7 +1960,15 @@
       return;
     }
     const touch = event.touches[0];
-    calendarTouchStart = { x: touch.clientX, y: touch.clientY };
+    calendarTouchClickBlockedUntil = 0;
+    const anchor = event.target.closest("button[data-date]");
+    const start = { x: touch.clientX, y: touch.clientY, anchor };
+    calendarTouchStart = start;
+    if (anchor && !dateSelection) start.pressTimer = setTimeout(() => {
+      if (calendarTouchStart !== start || start.cancelled || dateSelection || !anchor.isConnected) return;
+      start.opened = true;
+      openDateActions(anchor.dataset.date);
+    }, 550);
   }
 
   function calendarPinchDistance(touches) {
@@ -1954,6 +1976,11 @@
   }
 
   function handleCalendarTouchMove(event) {
+    const start = calendarTouchStart;
+    if (start && !start.initialDistance && event.touches.length === 1) {
+      const { clientX, clientY } = event.touches[0];
+      if (Math.hypot(clientX - start.x, clientY - start.y) > 10) cancelCalendarPress();
+    }
     if (event.touches.length !== 2 || !calendarTouchStart?.initialDistance) return;
     if (event.cancelable) event.preventDefault();
     calendarTouchStart.distance = calendarPinchDistance(event.touches);
@@ -1963,6 +1990,14 @@
     if (!calendarTouchStart) return;
     const start = calendarTouchStart;
     calendarTouchStart = null;
+    clearTimeout(start.pressTimer);
+    if (start.opened || start.cancelled || start.initialDistance) {
+      calendarTouchClickBlockedUntil = performance.now() + 500;
+    }
+    if (start.opened && !start.cancelled) {
+      if (event.cancelable) event.preventDefault();
+      return;
+    }
     if (start.initialDistance) {
       if (event.cancelable) event.preventDefault();
       const factor = start.distance / start.initialDistance;
@@ -1975,7 +2010,10 @@
     const touch = event.changedTouches[0];
     const deltaX = touch.clientX - start.x;
     const deltaY = touch.clientY - start.y;
-    if (Math.abs(deltaX) < 48 || Math.abs(deltaX) <= Math.abs(deltaY)) return;
+    if (Math.abs(deltaX) < 48 || Math.abs(deltaX) <= Math.abs(deltaY)) {
+      if (start.cancelled && event.cancelable) event.preventDefault();
+      return;
+    }
     if (event.cancelable) event.preventDefault();
     changeCalendarPeriod(deltaX < 0 ? 1 : -1);
   }
@@ -2872,7 +2910,8 @@
       const showMonth = dates.length <= 31 || restDays.length > 0;
       return `<div class="analytics-rest-overview">${donut([{ minutes: normal, color: "#6186b9" },
         { minutes: data.restDays, color: "#8e97a5" }], data.elapsed, data.restDays, "Дней отдыха")}
-        <ul class="analytics-rest-legend"><li>Обычные дни <strong>${normal}</strong></li><li>Дни отдыха <strong>${data.restDays}</strong></li></ul></div>
+        <ul class="analytics-rest-legend"><li><span>Обычные дни</span><strong>${normal}</strong><small>дн.</small></li>
+        <li><span>Дни отдыха</span><strong>${data.restDays}</strong><small>дн.</small></li></ul></div>
         <ul class="analytics-rest-totals"><li>Доля отдыха за период <strong>${percentage(organizer.ratio(data.restDays, data.elapsed))}</strong></li>
         <li>Периодов отдыха <strong>${data.restPeriods}</strong></li></ul>
         ${showMonth ? `<div class="analytics-rest-calendar"><p>${month.title}</p><div>
@@ -2983,7 +3022,8 @@
     const rect = anchor.getBoundingClientRect();
     const width = Math.min(270, document.documentElement.clientWidth - 24);
     const below = rect.bottom + 5;
-    dateActions.style.left = `${Math.max(12, Math.min(rect.left, document.documentElement.clientWidth - width - 12))}px`;
+    const left = rect.left + rect.width / 2 - width / 2;
+    dateActions.style.left = `${Math.max(12, Math.min(left, document.documentElement.clientWidth - width - 12))}px`;
     dateActions.style.top = `${below + 155 <= window.innerHeight ? below : Math.max(12, rect.top - 154)}px`;
     dateActions.querySelector("[data-date-action=rest] span").textContent = restLabel;
     dateActions.querySelectorAll("[data-date-action]").forEach((button) => {
@@ -3495,7 +3535,8 @@
     taskActions.hidePopover();
     const rect = anchor.getBoundingClientRect();
     const menuWidth = Math.min(234, document.documentElement.clientWidth - 24);
-    const left = window.matchMedia("(min-width: 761px)").matches ? rect.left + 116 : rect.right - menuWidth;
+    const row = anchor.closest(".task-row").getBoundingClientRect();
+    const left = window.matchMedia("(min-width: 761px)").matches ? rect.left + 116 : row.right - menuWidth - 10;
     taskActions.style.left = `${Math.max(12, Math.min(left, document.documentElement.clientWidth - menuWidth - 12))}px`;
     taskActions.style.top = `${Math.max(12, Math.min(rect.bottom, window.innerHeight - 166))}px`;
     taskActions.querySelectorAll("button").forEach((button) => {

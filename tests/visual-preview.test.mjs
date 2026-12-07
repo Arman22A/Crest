@@ -18,6 +18,14 @@ test("visual preview forces local mode and does not serve account files or APIs"
       assert.equal((await fetch(address + path)).status, 404);
     }
     assert.equal((await fetch(address + "/progress-sync.js")).status, 200);
+    const worker = await (await fetch(address + "/sw.js")).text();
+    for (const subset of ["cyrillic", "cyrillic-ext", "latin"]) {
+      const path = `/assets/fonts/inter-${subset}-wght-normal.woff2`;
+      assert.ok(worker.includes(`".${path}"`), path);
+      const font = await fetch(address + path);
+      assert.equal(font.headers.get("content-type"), "font/woff2");
+      assert.equal(new TextDecoder().decode((await font.arrayBuffer()).slice(0, 4)), "wOF2");
+    }
     assert.equal((await fetch(address, { method: "POST" })).status, 405);
   } finally {
     child.kill();

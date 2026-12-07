@@ -93,8 +93,9 @@
     let confirmingBackup = false;
     let afterDraw;
 
-    function row(title, { icon, subtitle, action, trailing, danger, disabled, pressed } = {}) {
-      const content = `${glyph(icon)}<span class="settings-row-copy"><strong>${esc(title)}</strong>${subtitle ? `<small>${esc(subtitle)}</small>` : ""}</span>${trailing ?? (action ? glyph("chevron") : "")}`;
+    function row(title, { icon, subtitle, statusText, currentDevice, action, trailing, danger, disabled, pressed } = {}) {
+      const content = `${glyph(icon)}<span class="settings-row-copy"><strong>${esc(title)}</strong>${subtitle ? `<small>${esc(subtitle)}</small>` : ""}
+        ${statusText ? `<small class="settings-device-status${currentDevice ? " is-current" : ""}">${esc(statusText)}</small>` : ""}</span>${trailing ?? (action ? glyph("chevron") : "")}`;
       if (!action) return `<div class="settings-row">${content}</div>`;
       return `<button class="settings-row${danger ? " settings-danger" : ""}" type="button" data-action="${esc(action)}"${disabled ? " disabled" : ""}${pressed === undefined ? "" : ` aria-pressed="${pressed}"`}>${content}</button>`;
     }
@@ -146,6 +147,7 @@
     function change(next, { focus = true, message = "" } = {}) {
       if (!Object.hasOwn(pages, next)) return;
       route = next;
+      root.dataset.settingsPage = route;
       const [title, parent] = pages[route];
       renderId += 1;
       afterDraw = null;
@@ -307,8 +309,9 @@
       const display = (items) => {
         const deviceRow = (item) => {
           const info = deviceInfo(item.browser);
-          return row(item.label || info.label, { icon: info.icon, subtitle: `${info.platform} · ${item.current_device
-            ? "Активно сейчас" : `${date(item.last_active)}, ${time(item.last_active)}`}`,
+          return row(item.label || info.label, { icon: info.icon, subtitle: info.platform,
+            statusText: item.current_device ? "Активно сейчас" : `${date(item.last_active)}, ${time(item.last_active)}`,
+            currentDevice: item.current_device,
           action: item.id ? `device:${items.indexOf(item)}` : undefined });
         };
         const others = items.filter((item) => !item.current_device);

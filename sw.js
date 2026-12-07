@@ -1,14 +1,14 @@
-const cacheName = "crest-v2.0-dev.14";
+const cacheName = "crest-v2.0-dev.15";
 const vapidPublicKey = "BA1j44cNJV6QoirknYZOiFPQaLiygwxyVmRbaFCcIm3V5lFmTeM-S1SgctoZXNNR5makhB7ip44OcXjDXNMeRQc";
 const assets = [
   "./",
   "./index.html",
-  "./styles.css?v=2.0-dev.12",
+  "./styles.css?v=2.0-dev.13",
   "./vendor/supabase-2.110.3.js?v=30",
   "./supabase/functions/_shared/organizer.js?v=2.0-dev.8",
-  "./settings.js?v=2.0-dev.11",
+  "./settings.js?v=2.0-dev.12",
   "./progress-sync.js?v=2",
-  "./script.js?v=2.0-dev.14",
+  "./script.js?v=2.0-dev.15",
   "./assets/figma/challenge-switch.svg",
   "./assets/figma/analytics-rest.svg",
   "./assets/figma/close.svg",
@@ -34,10 +34,18 @@ const assets = [
   "./icon-512.png?v=2",
   "./apple-touch-icon.png?v=2"
 ];
+const fonts = [
+  "./assets/fonts/inter-cyrillic-ext-wght-normal.woff2",
+  "./assets/fonts/inter-cyrillic-wght-normal.woff2",
+  "./assets/fonts/inter-latin-wght-normal.woff2"
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(cacheName).then((cache) => cache.addAll(assets))
+    caches.open(cacheName).then(async (cache) => {
+      await cache.addAll(assets);
+      await Promise.allSettled(fonts.map((font) => cache.add(font)));
+    })
   );
   self.skipWaiting();
 });
@@ -56,6 +64,17 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(event.request).catch(async () => (await caches.open(cacheName)).match("./index.html"))
     );
+    return;
+  }
+
+  if (fonts.some((font) => new URL(font, self.location.href).href === event.request.url)) {
+    event.respondWith(caches.open(cacheName).then(async (cache) => {
+      const cached = await cache.match(event.request);
+      if (cached) return cached;
+      const response = await fetch(event.request);
+      if (response.ok) await cache.put(event.request, response.clone()).catch(() => {});
+      return response;
+    }));
     return;
   }
 
