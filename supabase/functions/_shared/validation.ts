@@ -223,6 +223,7 @@ function validateOrganizer(payload: Record<string, unknown>) {
     optionalBoolean(mark.skipSchedule, "habit schedule suppression");
     optionalTimestamp(mark.updatedAt, "habit mark update");
   }
+  const activeRest: { start: string; end: string }[] = [];
   for (const [id, rest] of keyed(payload.restV2, "restV2", 500)) {
     expectOnlyKeys(rest, ["id", "start", "end", "cancelled", "updatedAt"], "rest");
     if (expectId(rest.id, "rest id") !== id) throw invalid("rest key mismatch");
@@ -233,6 +234,11 @@ function validateOrganizer(payload: Record<string, unknown>) {
     if (start > end || Date.parse(end) - Date.parse(start) > 3660 * 86400000) throw invalid("invalid rest range");
     optionalBoolean(rest.cancelled, "rest cancellation");
     optionalTimestamp(rest.updatedAt, "rest update");
+    if (!rest.cancelled) activeRest.push({ start, end });
+  }
+  activeRest.sort((a, b) => a.start.localeCompare(b.start));
+  if (activeRest.some((period, index) => index > 0 && activeRest[index - 1].end >= period.start)) {
+    throw new HttpError(409, "REST_OVERLAP", "Active rest periods overlap");
   }
 }
 
@@ -399,7 +405,7 @@ function validateEntries(value: unknown, field: string, counters: { dayRecords: 
 function validateTask(value: unknown) {
   const task = expectObject(value, "task");
   expectOnlyKeys(task, ["id", "title", "meta", "type", "startTime", "endTime", "challenge",
-    "habitId", "automaticHabit", "createdAt", "updatedAt"], "task");
+    "habitId", "automaticHabit", "createdAt", "updatedAt", "scheduledAt"], "task");
   expectId(task.id, "task id");
   expectString(task.title, "task title", LIMITS.taskTitle);
   optionalString(task.meta, "task description", LIMITS.taskMeta);
@@ -409,6 +415,7 @@ function validateTask(value: unknown) {
   if (task.endTime && (!task.startTime || task.startTime === task.endTime)) throw invalid("invalid task interval");
   if (task.habitId !== undefined) expectId(task.habitId, "linked habit");
   optionalTimestamp(task.createdAt, "task creation");
+  optionalTimestamp(task.scheduledAt, "task scheduling");
   optionalTimestamp(task.updatedAt, "task update");
   optionalBoolean(task.challenge, "challenge task");
   optionalBoolean(task.automaticHabit, "automatic habit");

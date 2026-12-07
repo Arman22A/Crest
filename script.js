@@ -334,7 +334,7 @@
     setLock: (value) => { lockSetting.value = value; lockSetting.onchange(); },
     logout: logoutAccount, sync: () => pullCloudState({ pushIfEmpty: true }),
     syncStatus: () => syncStatus.textContent, rpc: organizerRpc,
-    syncConflict: () => Boolean(state.localSync?.conflict), resolveSyncConflict,
+    syncConflict: () => state.localSync?.conflict, resolveSyncConflict,
     agentUrl: `${supabaseUrl}/functions/v1/crest-agent-api`,
     backupEnvelope: organizerBackupEnvelope, validBackup: validOrganizerBackup, localBackups: readOrganizerBackups,
     kpiMethodVersion: organizer.kpiMethodVersion,
@@ -1408,6 +1408,7 @@
       for (const calendar of calendars()) {
         const plan = effectiveDayForCalendar(dayForDate(day, calendar.id), calendar.id);
         for (const task of plan.tasks) {
+          if (!taskVisibleDuringRest(task, calendar.id, restFor(plan.key))) continue;
           if (plan.key === sourceKey && task.id === taskId && calendar.id === sourceCalendarId) continue;
           const interval = scheduleInterval(task);
           if (!interval) continue;
@@ -2499,6 +2500,11 @@
     return Object.values(state.restV2).find((period) => !period.cancelled && period.start <= key && key <= period.end);
   }
 
+  function taskVisibleDuringRest(task, calendarId, rest) {
+    return !rest || Boolean(legacyHabitId(calendarId, task)) ||
+      [task.createdAt, task.scheduledAt].some((stamp) => Date.parse(stamp) >= Date.parse(rest.updatedAt));
+  }
+
   function storedAgendaRows(key) {
     return calendars().flatMap(({ id: calendarId }) => {
       const day = effectiveDayForCalendar(dayForKey(key, calendarId), calendarId);
@@ -2535,8 +2541,7 @@
       rows.push({ id: task.id, task, calendarId: "tasks", done: false });
     }
     const rest = includeRestHidden ? null : restFor(key);
-    return rows.filter(({ task, calendarId }) => !rest || legacyHabitId(calendarId, task)
-      || (task.createdAt && task.createdAt >= rest.updatedAt)).map((row) => {
+    return rows.filter(({ task, calendarId }) => taskVisibleDuringRest(task, calendarId, rest)).map((row) => {
       const id = legacyHabitId(row.calendarId, row.task);
       const habit = id && habits.find((item) => item.id === id);
       if (!habit) return row;
@@ -3011,22 +3016,25 @@
       const normal = data.elapsed - data.restDays;
       const restDays = dates.filter((key) => key <= formatKey(today) && restFor(key));
       const selectedDates = new Set(dates);
-      const anchor = dayForKey(restDays.at(-1) || dates.find((key) => key === formatKey(today)) || dates.at(-1)).date;
-      const month = calendarPeriod(anchor, "month");
-      const showMonth = dates.length <= 31 || restDays.length > 0;
+      const months = [...new Set(restDays.map((day) => day.slice(0, 7)))];
+      if (!months.length && dates.length <= 31) months.push(dates[0].slice(0, 7));
       return `<div class="analytics-rest-overview">${donut([{ minutes: data.restDays, color: "#8e97a5" },
         { minutes: normal, color: "#6186b9" }], data.elapsed, data.restDays, "Дней отдыха")}
         <ul class="analytics-rest-legend"><li><span>Обычные дни</span><strong>${normal}</strong><small>дн.</small></li>
         <li><span>Дни отдыха</span><strong>${data.restDays}</strong><small>дн.</small></li></ul></div>
         <ul class="analytics-rest-totals"><li>Доля отдыха за период <strong>${percentage(organizer.ratio(data.restDays, data.elapsed))}</strong></li>
         <li>Периодов отдыха <strong>${data.restPeriods}</strong></li></ul>
-        ${showMonth ? `<div class="analytics-rest-calendar"><p>${month.title}</p><div>
+        ${months.map((key, index) => {
+          const month = calendarPeriod(dayForKey(key + "-01").date, "month");
+          const grid = `<div class="analytics-rest-calendar"><p>${month.title}</p><div>
           ${["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map((item) => `<small>${item}</small>`).join("")}
           ${"<span></span>".repeat(month.offset)}${month.dates.map((date) => {
             const key = formatKey(date);
             const resting = selectedDates.has(key) && restFor(key);
             return `<span class="${resting ? "is-rest-day" : ""}" title="${formatDate(date)}${resting ? " · Отдых" : ""}">${date.getDate()}</span>`;
-          }).join("")}</div></div>` : ""}`;
+          }).join("")}</div></div>`;
+          return months.length <= 2 ? grid : `<details${index === months.length - 1 ? " open" : ""}><summary>${month.title}</summary>${grid}</details>`;
+        }).join("")}`;
     };
     const compareKeys = comparison ? organizer.periodKeys(compareStart, compareEnd) : [];
     const dateRange = (dates) => {
@@ -3238,6 +3246,10 @@
       return;
     }
     if (mode === "rest") {
+      if (state.localSync?.conflict?.kind === "rest") {
+        openRestSyncConflict();
+        return;
+      }
       if (Object.values(state.restV2).some((item) => !item.cancelled && item.start <= end && start <= item.end)) {
         dateSelection.error = "Период пересекается с другим отдыхом.";
         renderDateSelection();
@@ -3263,12 +3275,44 @@
   }
 
   function manageRest(rest) {
-    showOrganizerDialog("Управление отдыхом", `<div class="organizer-form">
-      <p>${rest.start} — ${rest.end}</p><button class="danger-button" type="button" data-cancel-rest>Отменить отдых</button></div>`);
-    organizerDialog.querySelector("[data-cancel-rest]").onclick = () => {
+    if (state.localSync?.conflict?.kind === "rest") {
+      openRestSyncConflict();
+      return;
+    }
+    const cancel = () => {
       state.restV2[rest.id] = { ...rest, cancelled: true, updatedAt: new Date().toISOString() };
       saveState(); organizerDialog.close(); renderCalendar(); renderStats();
     };
+    const render = (warning = false) => {
+      showOrganizerDialog("Управление отдыхом", `<div class="organizer-form">
+        <p>${rest.start} — ${rest.end}</p>${warning ? '<p role="alert">После отмены вернутся задачи, время которых пересекается с другими задачами. Расписание и отметки останутся без изменений.</p>' : ""}
+        <button class="danger-button" type="button" data-cancel-rest>${warning ? "Отменить отдых и вернуть задачи" : "Отменить отдых"}</button></div>`);
+      organizerDialog.querySelector("[data-cancel-rest]").onclick = () =>
+        !warning && restoredRestHasTimeConflict(rest) ? render(true) : cancel();
+    };
+    render();
+  }
+
+  function restoredRestHasTimeConflict(rest) {
+    const blocks = [];
+    for (const day of organizer.periodKeys(organizer.shift(rest.start, -1), organizer.shift(rest.end, 1))) {
+      const activeRest = restFor(day);
+      const offset = Date.parse(day) / 60000;
+      for (const { task, calendarId } of storedAgendaRows(day)) {
+        const hidden = !taskVisibleDuringRest(task, calendarId, activeRest);
+        const restored = hidden && activeRest.id === rest.id;
+        if (hidden && !restored) continue;
+        const interval = scheduleInterval(task);
+        if (interval) blocks.push({ start: offset + interval.start, end: offset + interval.end, restored });
+      }
+    }
+    let restoredEnd = -Infinity, anyEnd = -Infinity;
+    for (const block of blocks.sort((a, b) => a.start - b.start)) {
+      if (block.start < (block.restored ? anyEnd : restoredEnd)) return true;
+      if (block.restored) restoredEnd = Math.max(restoredEnd, block.end);
+      anyEnd = Math.max(anyEnd, block.end);
+    }
+    return false;
   }
 
   function openOrganizerSearch() {
@@ -3542,8 +3586,12 @@
     catch { return []; }
   }
 
-  function makeOrganizerBackup(existing = readOrganizerBackups()) {
+  function makeOrganizerBackup(existing = readOrganizerBackups(), restConflict) {
     const backup = organizerBackupEnvelope();
+    if (restConflict) {
+      const { ids, baseline, local, remote } = restConflict;
+      backup.restConflict = { ids, baseline, local, remote };
+    }
     const next = [backup, ...existing].slice(0, 5);
     try { localStorage.setItem(organizerBackupKey(), JSON.stringify(next)); }
     catch { return null; }
@@ -3580,10 +3628,10 @@
           await updateSharedProgress(() => {
             const current = exportProgressState();
             const pending = !progressSync.equal(before, current);
-            applyCloudState(pending ? progressSync.merge(before, confirmed, current) : confirmed,
+            applyMergedProgress(before, confirmed, current, pending,
               saved.updatedAt, saved.revision, { confirmed, pending });
           });
-          return true;
+          return state.localSync?.conflict?.kind !== "rest";
         } finally {
           isCloudBusy = false;
           setSyncBusy(false);
@@ -3630,6 +3678,7 @@
       id === `${mark.habitId}:${mark.date}` && Number.isInteger(mark.value) && mark.value >= 0 && mark.value <= 10000)) return false;
     if (!Object.entries(payload.restV2 || {}).every(([id, rest]) =>
       rest && rest.id === id && validOrganizerRange(rest.start, rest.end))) return false;
+    if (progressSync.overlappingRestIds(payload.restV2).length) return false;
     return Object.values(payload.calendarData).every((store) => store && typeof store === "object"
       && Object.entries(store.dayPlans || {}).every(([key, plan]) => isDateKey(key) && Array.isArray(plan?.tasks)
         && plan.tasks.every((task) => typeof task?.id === "string" && typeof task.title === "string"))
@@ -3888,7 +3937,7 @@
     }
     const timestamp = new Date().toISOString();
     task.updatedAt = timestamp;
-    if (moving && restFor(targetKey)) task.createdAt = timestamp;
+    if (moving) task.scheduledAt = timestamp;
     const targetPlan = ensureDayPlan(targetKey, calendarId);
     if (!existing || moving) {
       targetPlan.tasks.push(task);
@@ -4338,13 +4387,13 @@
           await updateSharedProgress(() => {
             const current = exportProgressState();
             pending = !progressSync.equal(requestPayload, current);
-            applyCloudState(
-              pending ? progressSync.merge(requestPayload, confirmed, current) : confirmed,
+            applyMergedProgress(requestPayload, confirmed, current, pending,
               result.updatedAt,
               result.revision,
               { confirmed, pending }
             );
           });
+          if (state.localSync?.conflict?.kind === "rest") return showProgressConflict();
           if (usesLegacyMigration) await clearLegacyCloudPassword();
           if (pending) scheduleCloudSave();
           if (pending) {
@@ -4377,8 +4426,8 @@
             }
             const ancestor = sent && conflict.revision === sent.revision + 1 &&
               progressSync.equal(confirmed, sent.payload) ? sent.payload : baseline;
-            const merged = progressSync.merge(ancestor, confirmed, exportProgressState());
-            applyCloudState(merged, conflict.updatedAt, conflict.revision, { confirmed, pending: true });
+            if (!applyMergedProgress(ancestor, confirmed, exportProgressState(), true,
+              conflict.updatedAt, conflict.revision, { confirmed, pending: true })) return false;
             requestPayload = exportProgressState();
             return true;
           });
@@ -4390,6 +4439,10 @@
         }
       }
     } catch (error) {
+      if (error?.code === "REST_OVERLAP") {
+        setSyncStatus("Не удалось синхронизировать: периоды отдыха пересекаются. Локальная копия сохранена.", "error");
+        return false;
+      }
       if (!options.auto || state.localSync?.pending) {
         setSyncStatus(
           error?.code === "LEGACY_ALREADY_IMPORTED"
@@ -4467,12 +4520,12 @@
           if (state.localSync?.inFlight || state.localSync?.conflict || state.cloudRevision > result.revision ||
             (state.localSync?.confirmed && state.cloudRevision === result.revision)) return;
           const changed = Boolean(state.localSync?.pending);
-          applyCloudState(
-            changed ? progressSync.merge(state.localSync?.confirmed || before, confirmed, exportProgressState()) : confirmed,
+          applyMergedProgress(state.localSync?.confirmed || before, confirmed, exportProgressState(), changed,
             result.updatedAt, result.revision, { confirmed, pending: changed }
           );
           if (changed) scheduleCloudSave();
         });
+        if (state.localSync?.conflict) return showProgressConflict();
         setSyncStatus(options.auto ? "Подтянул свежие изменения из облака." : "Прогресс загружен. Календарь, профиль и фото обновлены.", "ok");
       } else if (!options.auto) {
         setSyncStatus("У тебя уже свежая версия прогресса.", "ok");
@@ -4511,6 +4564,21 @@
       for (const key of Object.keys(state)) delete state[key];
       Object.assign(state, previous);
     }
+  }
+
+  function applyMergedProgress(base, confirmed, local, mergeNeeded, updatedAt, revision, sync) {
+    const merged = mergeNeeded ? progressSync.merge(base, confirmed, local) : confirmed;
+    const ids = progressSync.restConflictIds(base, confirmed, mergeNeeded ? local : base, merged);
+    if (ids.length) {
+      state.localSync = { ...state.localSync, pending: true, conflict: { kind: "rest", revision, ids,
+        baseline: base?.restV2 || {}, remote: confirmed.restV2 || {}, local: local.restV2 || {},
+        proposed: merged.restV2 || {}, ...(!base ? { missingAncestor: true }
+          : progressSync.equal(base, state.localSync?.confirmed) ? {} : { alternateAncestor: base }) } };
+      writeProgressSnapshot();
+      return showProgressConflict();
+    }
+    applyCloudState(merged, updatedAt, revision, sync);
+    return true;
   }
 
   function applyCloudState(payload, cloudUpdatedAt, cloudRevision, sync) {
@@ -5000,11 +5068,19 @@
   }
 
   function showProgressConflict() {
+    if (state.localSync?.conflict?.kind === "rest") {
+      setSyncStatus("Синхронизация приостановлена: конфликт отдыха. Открой Настройки → Данные. Локальная правка сохранена.", "error");
+      return false;
+    }
     setSyncStatus("Синхронизация приостановлена: результат старой отправки неизвестен. Локальные данные сохранены.", "error");
     return false;
   }
 
   async function resolveSyncConflict() {
+    if (state.localSync?.conflict?.kind === "rest") {
+      openRestSyncConflict();
+      return false;
+    }
     if (!window.confirm("Загрузить облачную версию? Текущие записи останутся в отдельной локальной резервной копии.")) return false;
     return withProgressCloudLock(async () => {
       const settings = getSyncSettings({ silent: true });
@@ -5016,11 +5092,88 @@
           !cloud.payload || typeof cloud.payload !== "object" || Array.isArray(cloud.payload)) return false;
         if (!makeOrganizerBackup()) return false;
         const confirmed = normalizeSyncSnapshot(cloud.payload);
-        applyCloudState(confirmed, cloud.updatedAt, cloud.revision, { confirmed });
+        if (!applyMergedProgress(state.localSync.confirmed, confirmed, exportProgressState(), false,
+          cloud.updatedAt, cloud.revision, { confirmed })) return false;
         setSyncStatus("Облачная версия загружена. Локальная копия сохранена в истории.", "ok");
         return true;
       });
     });
+  }
+
+  function openRestSyncConflict() {
+    const conflict = state.localSync?.conflict;
+    if (conflict?.kind !== "rest") return;
+    const label = (periods) => conflict.ids.map((id) => periods[id]).filter(Boolean)
+      .map((p) => escapeHtml(`${p.start} — ${p.end}${p.cancelled ? " (отменён)" : ""}`)).join("<br>") || "Нет периода";
+    showOrganizerDialog("Конфликт отдыха", `<div class="organizer-form">
+      <p>Синхронизация приостановлена. Выбери, какие изменения отдыха сохранить.</p>
+      <p><strong>На этом устройстве</strong><br>${label(conflict.local)}</p>
+      <p><strong>${conflict.sharedTab ? "В другой вкладке" : "В облаке"}</strong><br>${label(conflict.remote)}</p>
+      <button type="button" class="secondary-button" data-rest-resolution="local">Оставить вариант с этого устройства</button>
+      <button type="button" class="secondary-button" data-rest-resolution="remote">Оставить ${conflict.sharedTab ? "вариант другой вкладки" : "облачный вариант"}</button>
+      <button type="button" class="secondary-button" data-rest-resolution="baseline">Отменить конфликтующие правки</button>
+      <p role="status" data-rest-resolution-status></p></div>`);
+    organizerDialog.querySelectorAll("[data-rest-resolution]").forEach((button) => {
+      button.disabled = !progressSync.resolveRestPeriods(conflict.proposed, conflict.ids, conflict[button.dataset.restResolution]);
+      button.onclick = async () => {
+        const buttons = [...organizerDialog.querySelectorAll("[data-rest-resolution]")];
+        buttons.forEach((item) => { item.disabled = true; });
+        try {
+          if (await resolveRestSyncConflict(button.dataset.restResolution, conflict)) {
+            organizerDialog.close();
+            return;
+          }
+        } catch {}
+        const status = organizerDialog.querySelector("[data-rest-resolution-status]");
+        if (status) status.textContent = "Не удалось подтвердить выбор. Проверь соединение и открой окно заново. Данные сохранены.";
+      };
+    });
+  }
+
+  async function resolveRestSyncConflict(choice, reviewed) {
+    if (!["local", "remote", "baseline"].includes(choice)) return false;
+    const prepare = async () => {
+      const settings = reviewed.sharedTab ? null : getSyncSettings({ silent: true });
+      if (!reviewed.sharedTab && !settings) return false;
+      const cloud = settings && await cloudRequest("pull", settings);
+      return updateSharedProgress(() => {
+        const conflict = state.localSync?.conflict;
+        if (!progressSync.equal(conflict, reviewed)) return false;
+        const local = exportProgressState();
+        if (cloud && (!cloud.exists || !cloud.payload || !Number.isSafeInteger(cloud.revision) || cloud.revision < reviewed.revision)) return false;
+        const confirmed = cloud && normalizeSyncSnapshot(cloud.payload);
+        const ancestor = reviewed.missingAncestor ? undefined : reviewed.alternateAncestor || state.localSync.confirmed;
+        if (cloud && !progressSync.equal(confirmed.restV2 || {}, reviewed.remote)) {
+          const proposed = progressSync.merge(ancestor, confirmed, local);
+          const ids = [...new Set([...reviewed.ids, ...progressSync.restConflictIds(ancestor, confirmed, local, proposed)])];
+          state.localSync.conflict = { ...reviewed, revision: cloud.revision, ids, remote: confirmed.restV2 || {},
+            proposed: proposed.restV2 || {} };
+          writeProgressSnapshot();
+          return false;
+        }
+        const merged = cloud ? progressSync.merge(ancestor, confirmed, local) : { ...local, restV2: reviewed.proposed };
+        const ids = [...new Set([...reviewed.ids, ...progressSync.overlappingRestIds(merged.restV2)])];
+        const periods = progressSync.resolveRestPeriods(merged.restV2, ids, reviewed[choice]);
+        if (!periods || !makeOrganizerBackup(undefined, reviewed)) return false;
+        merged.restV2 = periods;
+        if (cloud) applyCloudState(merged, cloud.updatedAt, cloud.revision, { confirmed, pending: true });
+        else {
+          state.restV2 = periods;
+          delete state.localSync.conflict;
+          state.localSync.pending = true;
+          writeProgressSnapshot();
+          renderSyncedProgress();
+        }
+        return true;
+      });
+    };
+    const prepared = reviewed.sharedTab && localPreview ? await prepare() : await withProgressCloudLock(prepare);
+    if (!prepared) return false;
+    if (!localPreview) {
+      setSyncStatus("Выбор сохранён на устройстве. Ожидает синхронизации.", "busy");
+      await pushCloudState();
+    }
+    return true;
   }
 
   function formatKey(date) {
@@ -5047,7 +5200,7 @@
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("sw.js?v=2.0-dev.19").then((registration) => registration.update()).catch(() => {});
+      navigator.serviceWorker.register("sw.js?v=2.0-dev.20").then((registration) => registration.update()).catch(() => {});
     });
   }
 })();

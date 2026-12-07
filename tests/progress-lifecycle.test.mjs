@@ -65,7 +65,7 @@ function harness(disk, rpc, { preview = false } = {}) {
     source.slice(source.indexOf("  async function restoreOrganizerBackup("), source.indexOf("  function exportOrganizerCsv(")),
     source.slice(asyncStart, source.indexOf("  async function cloudRequest(")),
     slice("readStoredState", "formatDate"),
-    "({ migrateState, pushCloudState, pullCloudState, saveState, restoreOrganizerBackup, organizerBackupPayload, organizerBackupEnvelope, exportProgressState, readSharedProgress, resolveSyncConflict, readOrganizerBackups })"
+    "({ migrateState, pushCloudState, pullCloudState, saveState, restoreOrganizerBackup, organizerBackupPayload, organizerBackupEnvelope, exportProgressState, readSharedProgress, resolveSyncConflict, resolveRestSyncConflict, readOrganizerBackups })"
   ].join("\n"), context);
   api.migrateState({ persist: preview });
   context.tabSnapshot = structuredClone(state);
@@ -198,6 +198,64 @@ test("two devices keep a quantitative observation and separate task check throug
   for (const device of [a, b]) {
     assert.equal(device.state.habitMarksV2["reading:" + date].value, 45);
     assert.equal(device.state.calendarData.tasks.entries[date].tasks.reading, false);
+  }
+});
+
+test("overlapping rest from two devices pauses before retry; all resolution choices preserve both originals", async () => {
+  const a = { id: "a", start: "2026-12-30", end: "2027-01-01", updatedAt: checkpoint };
+  const b = { id: "b", start: "2026-12-31", end: "2027-01-02", updatedAt: checkpoint };
+  for (const [choice, expected] of [["local", ["b"]], ["remote", ["a"]], ["baseline", []]]) {
+    const seed = harness(new Map([[userKey, JSON.stringify(v1())]]), null, { preview: true }).exportProgressState();
+    seed.restV2 = {};
+    const rpc = rpcServer(seed);
+    const server = (action, settings, body) => {
+      if (action === "push") validateProgressPayload(body.payload);
+      return rpc(action, settings, body);
+    };
+    const first = harness(new Map(), server), disk = new Map(), second = harness(disk, server);
+    await first.pullCloudState(); await second.pullCloudState();
+    first.state.restV2.a = a;
+    second.state.restV2.b = b;
+    second.state.calendarData.tasks.entries[date].notes = "Unsynced notes";
+    await first.saveState(); await second.saveState();
+    assert.equal(await first.pushCloudState(), true);
+    assert.equal(await second.pushCloudState(), false);
+    assert.match(second.status(), /приостановлена/);
+    assert.deepEqual(Object.keys((await server("pull")).payload.restV2), ["a"]);
+    const reopened = harness(disk, server);
+    assert.deepEqual(reopened.state.restV2.b, b);
+    const conflict = reopened.state.localSync.conflict;
+    assert.deepEqual(conflict.remote.a, a);
+    assert.equal(await reopened.resolveRestSyncConflict(choice, conflict), true);
+    const cloud = await server("pull");
+    assert.deepEqual(Object.keys(cloud.payload.restV2), expected);
+    assert.equal(cloud.payload.calendarData.tasks.entries[date].notes, "Unsynced notes");
+    const backup = JSON.parse(JSON.stringify(reopened.readOrganizerBackups()[0]));
+    assert.deepEqual(backup.payload.restV2.b, b);
+    assert.deepEqual(backup.restConflict.remote.a, a);
+    assert.equal(reopened.state.localSync.pending, false);
+  }
+});
+
+test("concurrent cancel/edit of one rest requires review, but cancel plus separate creation merges", async () => {
+  const a = { id: "a", start: "2026-12-30", end: "2027-01-01", updatedAt: checkpoint };
+  const b = { id: "b", start: "2027-01-03", end: "2027-01-04", updatedAt: checkpoint };
+  const seed = harness(new Map([[userKey, JSON.stringify(v1())]]), null, { preview: true }).exportProgressState();
+  seed.restV2 = { a };
+  for (const edit of [false, true]) {
+    const server = rpcServer(seed);
+    const first = harness(new Map(), server), second = harness(new Map(), server);
+    await first.pullCloudState(); await second.pullCloudState();
+    first.state.restV2.a.cancelled = true;
+    if (edit) second.state.restV2.a.end = "2027-01-02";
+    else second.state.restV2.b = b;
+    await first.saveState(); await second.saveState();
+    assert.equal(await first.pushCloudState(), true);
+    assert.equal(await second.pushCloudState(), !edit);
+    const cloud = await server("pull");
+    assert.equal(cloud.payload.restV2.a.cancelled, true);
+    if (edit) assert.equal(second.state.localSync.conflict.kind, "rest");
+    else assert.deepEqual(cloud.payload.restV2.b, b);
   }
 });
 

@@ -14,7 +14,7 @@ const dateKey = script.slice(script.indexOf("  function isDateKey("), script.ind
 
 function fixture({ duplicate = false, rule, source = rule?.amount, target } = {}) {
   const task = { id: "original", title: "Test", type: "work", meta: "Description",
-    startTime: "10:00", endTime: "11:00", habitId: "habit-1", challenge: true };
+    startTime: "10:00", endTime: "11:00", habitId: "habit-1", challenge: true, createdAt: "2026-11-01T10:00:00Z" };
   const plans = {
     "2026-12-06": { focus: "Source", tasks: [task] },
     "2026-11-30": { focus: "Destination", tasks: duplicate ? [{ ...task }] : [] }
@@ -101,7 +101,8 @@ test("moving a completed task into the past preserves its identity and both days
   const { task, plans, entries, context, run, saves } = fixture();
   run();
   assert.equal(plans["2026-12-06"].tasks.length, 0);
-  const { updatedAt, ...moved } = plans["2026-11-30"].tasks[0];
+  const { updatedAt, scheduledAt, ...moved } = plans["2026-11-30"].tasks[0];
+  assert.equal(scheduledAt, updatedAt);
   assert.ok(Number.isFinite(Date.parse(updatedAt)));
   assert.deepEqual({ ...moved }, task);
   assert.equal(entries["2026-12-06"].tasks.original, undefined);

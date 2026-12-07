@@ -338,7 +338,9 @@
     function renderData() {
       const body = () => row("Синхронизация", { subtitle: app.localPreview ? "Данные только на этом устройстве" : app.syncStatus(),
         action: app.account() ? "syncNow" : undefined, trailing: app.account() ? glyph("history") : "" })
-        + (app.account() && app.syncConflict() ? row("Загрузить облачную версию", {
+        + (app.syncConflict()?.kind === "rest" ? row("Разрешить конфликт отдыха", {
+          subtitle: "Синхронизация приостановлена, обе версии сохранены", icon: "history", action: "resolveSyncConflict"
+        }) : app.account() && app.syncConflict() ? row("Загрузить облачную версию", {
           subtitle: "Текущие записи останутся в отдельной локальной копии", icon: "history", action: "resolveSyncConflict"
         }) : "")
         + section("Резервное копирование")
@@ -527,8 +529,8 @@
         if (!await app.rpc("crest_delete_manual_backup", { p_id: detail.id })) throw new Error();
         if (current()) change("backups");
       } else if (action === "exportJson" || action === "downloadBackup") {
-        const { format, at, payload, kpiMethodVersion, restoredFromKpiMethodVersion } = action === "downloadBackup" ? detail : app.backupEnvelope();
-        app.download(`crest-${at.slice(0, 10)}.json`, JSON.stringify({ format, at, payload, kpiMethodVersion, restoredFromKpiMethodVersion }), "application/json");
+        const { format, at, payload, kpiMethodVersion, restoredFromKpiMethodVersion, restConflict } = action === "downloadBackup" ? detail : app.backupEnvelope();
+        app.download(`crest-${at.slice(0, 10)}.json`, JSON.stringify({ format, at, payload, kpiMethodVersion, restoredFromKpiMethodVersion, restConflict }), "application/json");
       } else if (action === "exportCsv") app.exportCsv();
       else if (action === "exportPdf") app.printAnalytics();
       else if (action === "registerPasskey" || action === "removePasskey") {

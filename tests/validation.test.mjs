@@ -11,6 +11,16 @@ import {
   validateUserAction
 } from "../supabase/functions/_shared/validation.ts";
 
+test("cannot push overlapping active rest even if both periods were valid independently", () => {
+  const a = { id: "a", start: "2026-12-30", end: "2027-01-01" };
+  const b = { id: "b", start: "2027-01-01", end: "2027-01-02" };
+  const payload = (restV2) => ({ restV2 });
+  assert.throws(() => validateUserAction({ action: "push", baseRevision: 3, payload: payload({ a, b }) }),
+    (error) => error instanceof HttpError && error.code === "REST_OVERLAP");
+  assert.doesNotThrow(() => validateProgressPayload(payload({ a: { ...a, cancelled: true }, b })));
+  assert.doesNotThrow(() => validateProgressPayload(payload({ a, b: { ...b, start: "2027-01-02" } })));
+});
+
 test("streamed requests stop at the byte limit without a content-length header", async () => {
   const chunk = new Uint8Array(700_000).fill(97);
   const body = new ReadableStream({

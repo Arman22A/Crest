@@ -60,6 +60,9 @@ async function dispatch(hash: string, body: Record<string, unknown>, transport: 
     const { data: saved, error: saveError } = await rpc.rpc("crest_agent_finish_transport", {
       ...params, p_revision: access.revision, p_payload: payload
     });
+    if (saveError?.code === "23514" && saveError.message === "Active rest periods overlap") {
+      throw new HttpError(409, "REST_OVERLAP", "Active rest periods overlap");
+    }
     if (saveError) throw new Error("Agent save failed");
     if (!saved) throw new HttpError(409, "CONFLICT", "Progress or approval changed");
   }

@@ -35,12 +35,17 @@ test("agent reads only selected schedule columns", () => {
 
 test("agent move preserves task identity and leaves the original payload untouched", () => {
   const before = fixture();
+  before.calendarData.tasks.dayPlans[from].tasks[0].createdAt = "2026-11-01T10:00:00Z";
+  before.restV2 = { rest: { id: "rest", start: to, end: to, updatedAt: "2026-12-01T10:00:00Z" } };
   const { action, args } = parseAgentRequest({ action: "task.move", args: { date: from, id: "original", to } });
   const { payload } = executeAgentAction(before, action, args, now);
   const store = payload.calendarData.tasks;
   assert.equal(before.calendarData.tasks.dayPlans[from].tasks.length, 1);
   assert.equal(store.dayPlans[from].tasks.length, 0);
   assert.equal(store.dayPlans[to].tasks[0].id, "original");
+  assert.equal(store.dayPlans[to].tasks[0].createdAt, "2026-11-01T10:00:00Z");
+  assert.equal(store.dayPlans[to].tasks[0].scheduledAt, now);
+  assert.equal(executeAgentAction(payload, "schedule.read", { start: to, end: to }, now).result.total, 1);
   assert.equal(store.entries[to].tasks.original, true);
   assert.equal(store.entries[from].notes, "Private");
 });

@@ -95,6 +95,9 @@ async function pushProgress(admin: any, userId: string, sessionId: string, body:
     ...(legacySyncId ? { p_legacy_sync_id: legacySyncId } : {})
   }).single();
   if (error?.code === "42501") throw new HttpError(403, "ACCESS_DENIED", "Session not authorized");
+  if (error?.code === "23514" && error.message === "Active rest periods overlap") {
+    throw new HttpError(409, "REST_OVERLAP", "Active rest periods overlap");
+  }
   if (error || !saved) throw error || new Error("Missing progress acknowledgement");
   const { current_revision: revision, server_updated_at: updatedAt } = saved;
   if (saved.result_status !== "saved") return json({

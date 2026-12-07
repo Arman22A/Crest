@@ -1,7 +1,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select plan(32);
+select plan(35);
 
 insert into auth.users (id, email, email_confirmed_at) values
   ('11111111-1111-4111-8111-111111111111', 'owner@crest.test', now()),
@@ -17,6 +17,9 @@ insert into auth.sessions (id, user_id, created_at, updated_at) values
 insert into public.progress_sync (sync_id, user_id, payload, revision) values
   ('user:11111111-1111-4111-8111-111111111111', '11111111-1111-4111-8111-111111111111', '{"source":"initial"}', 1),
   ('user:22222222-2222-4222-8222-222222222222', '22222222-2222-4222-8222-222222222222', '{"source":"other"}', 1);
+insert into private.crest_agents (user_id,name,token_hash,mode,scopes) values
+ ('11111111-1111-4111-8111-111111111111','Test A',repeat('a',64),'auto',array['rest.manage']),
+ ('11111111-1111-4111-8111-111111111111','Test B',repeat('b',64),'auto',array['rest.manage']);
 
 select ok(
   (select relrowsecurity from pg_class where oid = 'public.progress_sync'::regclass),
@@ -74,6 +77,14 @@ select throws_ok($$select * from public.crest_commit_progress('11111111-1111-411
   '33333333-3333-4333-8333-333333333333',1,'{}')$$, '42501', null, 'the owner cannot bypass Edge validation via RPC');
 reset role;
 set local role service_role;
+select throws_ok(
+  $$select public.crest_agent_finish(repeat('a',64),'rest.manage','{}',null,1,
+  '{"restV2":{"a":{"start":"2026-12-30","end":"2027-01-01"},"b":{"start":"2027-01-01","end":"2027-01-02"}}}'::jsonb)$$,
+  '23514', 'Active rest periods overlap', 'agent writes use the same database invariant');
+select throws_ok(
+  $$select * from public.crest_commit_progress('11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333',1,
+  '{"restV2":{"a":{"start":"2026-12-30","end":"2027-01-01"},"b":{"start":"2027-01-01","end":"2027-01-02"}}}'::jsonb)$$,
+  '23514', 'Active rest periods overlap', 'the final snapshot cannot contain overlapping active rest');
 select results_eq(
   $$select result_status, current_revision from public.crest_commit_progress('11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333',1,'{"device":"phone"}'::jsonb)$$,
   $$values ('saved'::text, 2::bigint)$$,
@@ -84,6 +95,9 @@ select results_eq(
   $$values ('conflict'::text, 2::bigint)$$,
   'a stale second device receives a conflict instead of overwriting'
 );
+select is(public.crest_agent_finish(repeat('b',64),'rest.manage','{}',null,1,
+  '{"restV2":{"b":{"start":"2027-01-01","end":"2027-01-02"}}}'::jsonb), false,
+  'a second agent using a stale revision cannot overwrite the accepted write');
 select throws_ok($$select * from public.crest_commit_progress('11111111-1111-4111-8111-111111111111',
   '55555555-5555-4555-8555-555555555555',2,'{}')$$, '42501', null, 'writer rejects a missing session');
 select throws_ok($$select * from public.crest_commit_progress('22222222-2222-4222-8222-222222222222',

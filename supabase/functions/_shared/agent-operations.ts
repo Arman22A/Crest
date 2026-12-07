@@ -89,7 +89,8 @@ export function executeAgentAction(original: Json, action: string, args: Json, n
     if (action === "schedule.read") {
       const tasks = keys.flatMap((day) => {
         const rest = restFor(day);
-        return rowsFor(day).filter(({ task }) => !rest || task.habitId || task.createdAt >= rest.updatedAt)
+        return rowsFor(day).filter(({ task }) => !rest || task.habitId ||
+          [task.createdAt, task.scheduledAt].some((stamp) => Date.parse(stamp) >= Date.parse(rest.updatedAt)))
           .sort((a, b) => (a.task.startTime || "99:99").localeCompare(b.task.startTime || "99:99"))
           .map(({ task, calendar, done }) => ({ date: day, calendar, id: task.id, title: task.title, description: task.meta,
             category: task.type, start: task.startTime, end: task.endTime, done }));
@@ -173,6 +174,7 @@ export function executeAgentAction(original: Json, action: string, args: Json, n
           (measurements?.[`${linkedId}:${args.date}`]?.value ?? 0) > 0)) throw conflict();
       const task = source.tasks.splice(index, 1)[0];
       task.updatedAt = now;
+      task.scheduledAt = now;
       target.tasks.push(task);
       target.updatedAt = now;
       const old = store.entries[args.date];

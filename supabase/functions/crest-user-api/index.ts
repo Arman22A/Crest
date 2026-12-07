@@ -79,6 +79,9 @@ async function pushProgress(
     })
     .single();
   if (error?.code === "42501") throw new HttpError(403, "ACCESS_DENIED", "Session not authorized");
+  if (error?.code === "23514" && error.message === "Active rest periods overlap") {
+    throw new HttpError(409, "REST_OVERLAP", "Active rest periods overlap");
+  }
   if (error || !data) throw databaseError();
 
   if (data.result_status === "conflict") {

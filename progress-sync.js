@@ -114,6 +114,39 @@
     return result;
   }
   const recordKeys = ["habitsV2", "habitMarksV2", "restV2"];
+  function overlappingRestIds(periods) {
+    const active = Object.values(map(periods)).filter((p) => p && !p.cancelled)
+      .sort((a, b) => a.start.localeCompare(b.start));
+    const conflicts = new Set();
+    let latest;
+    for (const period of active) {
+      if (latest && latest.end >= period.start) {
+        conflicts.add(latest.id);
+        conflicts.add(period.id);
+      }
+      if (!latest || latest.end < period.end) latest = period;
+    }
+    return [...conflicts];
+  }
+
+  function restConflictIds(base, server, local, merged) {
+    const conflicts = new Set(overlappingRestIds(merged?.restV2));
+    const shape = (p) => p && [p.start, p.end, Boolean(p.cancelled)];
+    for (const id of keys(base?.restV2, server?.restV2, local?.restV2)) {
+      const b = shape(own(base?.restV2, id)), s = shape(own(server?.restV2, id)), l = shape(own(local?.restV2, id));
+      if (!equal(b, s) && !equal(b, l) && !equal(s, l)) conflicts.add(id);
+    }
+    return [...conflicts];
+  }
+
+  function resolveRestPeriods(merged, ids, preferred) {
+    const result = { ...merged };
+    for (const id of ids) {
+      delete result[id];
+      put(result, id, own(preferred, id));
+    }
+    return overlappingRestIds(result).length ? null : result;
+  }
   function preserveConcurrentHabitHistory(result, base, server, local) {
     const ruleAt = (habit, day) => habit?.versions?.findLast((rule) => rule.from <= day);
     const marksByHabit = new Map();
@@ -200,7 +233,14 @@
     merged.cloudRevision = disk.cloudRevision;
     merged.cloudUpdatedAt = disk.cloudUpdatedAt;
     if (disk.localSync) merged.localSync = disk.localSync;
+    const ids = restConflictIds(base, disk, draft, merged);
+    if (ids.length) {
+      merged.restV2 = draft.restV2 || {};
+      if (!disk.localSync?.conflict) merged.localSync = { ...disk.localSync, pending: true,
+        conflict: { kind: "rest", revision: disk.cloudRevision || 0, baseline: base.restV2 || {},
+          remote: disk.restV2 || {}, local: draft.restV2 || {}, proposed: records(base.restV2, disk.restV2, draft.restV2), ids, sharedTab: true } };
+    }
     return merged;
   }
-  globalThis.CrestProgressSync = { merge, equal, mergeTab };
+  globalThis.CrestProgressSync = { merge, equal, mergeTab, overlappingRestIds, restConflictIds, resolveRestPeriods };
 })();
