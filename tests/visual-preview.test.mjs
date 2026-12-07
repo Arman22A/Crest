@@ -14,7 +14,7 @@ test("visual preview forces local mode and does not serve account files or APIs"
     assert.equal(result.status, 200);
     assert.match(result.headers.get("content-security-policy"), /connect-src 'self'/);
     assert.match(await result.text(), /name="crest-local-preview" content="isolated"/);
-    for (const path of ["/.git/config", "/.env", "/data.json", "/supabase/functions/crest-user-api/index.ts"]) {
+    for (const path of ["/.git/config", "/.env", "/data.json", "/tools/visual-fixture.mjs", "/tools/run-visual-audit.mjs", "/supabase/functions/crest-user-api/index.ts"]) {
       assert.equal((await fetch(address + path)).status, 404);
     }
     assert.equal((await fetch(address + "/progress-sync.js")).status, 200);

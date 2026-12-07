@@ -284,6 +284,8 @@
   [taskDateInput, taskStartInput, taskEndInput].forEach((input) => {
     input.addEventListener("input", clearTaskScheduleFeedback);
   });
+  taskDateInput.addEventListener("input", () => updateDateField(taskDateInput));
+  taskDateInput.addEventListener("change", () => updateDateField(taskDateInput));
   deleteTaskButton.addEventListener("click", deleteTaskFromEditor);
   addTaskTypeButton.addEventListener("click", showNewTaskTypeEditor);
   saveTaskTypeButton.addEventListener("click", saveNewTaskType);
@@ -2759,7 +2761,8 @@
       <label data-habit-amount>Норма<input name="amount" type="number" min="1" max="10000" value="1" required></label>
       <label>Добавление в расписание<select name="mode"><option value="private">Только привычки</option>
         <option value="manual">Добавлять вручную</option><option value="auto">Добавлять автоматически</option></select></label>
-      <label>Дата начала<input name="from" type="date" min="1000-01-01" max="9999-12-31" required${habit ? " readonly" : ""}></label>
+      <label>Дата начала<span class="crest-date-field"><input name="from" type="date" min="1000-01-01" max="9999-12-31" required${habit ? " readonly" : ""}>
+        <span aria-hidden="true" class="crest-date-display"></span></span></label>
       <p role="alert" data-habit-error hidden></p>
       <div class="organizer-form-actions"><button class="primary-button">Сохранить</button>
       ${habit && !habit.archivedAt ? '<button class="secondary-button" type="button" data-archive-habit>В архив</button>' : ""}</div></form>`);
@@ -2773,6 +2776,9 @@
     field("amount").value = rule.amount || 1;
     field("mode").value = rule.mode || "private";
     field("from").value = current;
+    updateDateField(field("from"));
+    field("from").addEventListener("input", (event) => updateDateField(event.currentTarget));
+    field("from").addEventListener("change", (event) => updateDateField(event.currentTarget));
     form.querySelectorAll("[name=weekday]").forEach((input) => { input.checked = (rule.days || []).includes(Number(input.value)); });
     const refresh = () => {
       form.querySelector("[data-habit-every]").hidden = !["weekly", "monthly", "interval"].includes(field("frequency").value);
@@ -2881,7 +2887,7 @@
       const total = data.time.reduce((sum, item) => sum + item.minutes, 0);
       const categories = data.time.map(({ type, minutes }) => ({ minutes, name: type ? taskTypeById(type).name : "Прочее",
         color: type ? taskTypeById(type).color : "#ad81aa" }));
-      return `<div class="analytics-time-overview">${donut(categories, total, `${decimal(total / 60)} ч`, "Всего")}
+      return `<div class="analytics-time-overview">${donut(categories, total, `${decimal(total / 60)} ч`, "Всего", 14)}
         <ul class="analytics-legend">${categories.map(({ color, name, minutes }) =>
           `<li><span><i style="--category-color:${color}"></i>${escapeHtml(name)}</span>
           <strong>${decimal(minutes / 60)} ч</strong><small>${percentage(organizer.ratio(minutes, total))}</small></li>`).join("")}</ul></div>`;
@@ -2908,8 +2914,8 @@
       const anchor = dayForKey(restDays.at(-1) || dates.find((key) => key === formatKey(today)) || dates.at(-1)).date;
       const month = calendarPeriod(anchor, "month");
       const showMonth = dates.length <= 31 || restDays.length > 0;
-      return `<div class="analytics-rest-overview">${donut([{ minutes: normal, color: "#6186b9" },
-        { minutes: data.restDays, color: "#8e97a5" }], data.elapsed, data.restDays, "Дней отдыха")}
+      return `<div class="analytics-rest-overview">${donut([{ minutes: data.restDays, color: "#8e97a5" },
+        { minutes: normal, color: "#6186b9" }], data.elapsed, data.restDays, "Дней отдыха")}
         <ul class="analytics-rest-legend"><li><span>Обычные дни</span><strong>${normal}</strong><small>дн.</small></li>
         <li><span>Дни отдыха</span><strong>${data.restDays}</strong><small>дн.</small></li></ul></div>
         <ul class="analytics-rest-totals"><li>Доля отдыха за период <strong>${percentage(organizer.ratio(data.restDays, data.elapsed))}</strong></li>
@@ -2933,7 +2939,7 @@
       ${comparison ? `<span>${dateRange(compareKeys)} <button type="button" class="icon-button crest-dismiss" data-clear-comparison aria-label="Убрать сравнение" title="Убрать сравнение"></button></span>` : ""}</div>
       ${block("Личная эффективность", `<strong class="metric">${percentage(main.kpi)}</strong>
         ${comparison ? ` <span class="kpi-delta" data-direction="${Math.sign(relative || 0)}">${relative === null ? "—" : (relative > 0 ? "+" : "") + percentage(relative)}</span>` : ""}
-        ${performanceChart(main.series, keys)}`, comparison ? `<strong class="metric">${percentage(comparison.kpi)}</strong>${performanceChart(comparison.series, compareKeys, 1)}` : "")}
+        ${performanceChart(main.series, keys)}`, comparison ? `<strong class="metric">${percentage(comparison.kpi)}</strong>${performanceChart(comparison.series, compareKeys, 1)}` : "", "analytics-performance")}
       ${block("Распределение времени", time(main), comparison ? time(comparison) : "")}
       ${block("Выполнение расписания", schedule(main, keys), comparison ? schedule(comparison, compareKeys) : "")}
       ${block("Общий план привычек", habits(main), comparison ? habits(comparison) : "")}
@@ -2952,7 +2958,7 @@
     if (clear) clear.onclick = () => { compareStart = ""; compareEnd = ""; renderAnalytics(); };
   }
 
-  function donut(items, total, value, caption) {
+  function donut(items, total, value, caption, thickness = 12) {
     let offset = 0;
     const arcs = total ? items.filter((item) => item.minutes > 0).map(({ minutes, color }) => {
       const part = 100 * minutes / total;
@@ -2961,7 +2967,7 @@
       offset += part;
       return arc;
     }).join("") : "";
-    return `<div class="analytics-donut"><svg viewBox="0 0 120 120" aria-hidden="true" fill="none" stroke-width="14">
+    return `<div class="analytics-donut"><svg viewBox="0 0 120 120" aria-hidden="true" fill="none" stroke-width="${thickness}">
       <circle cx="60" cy="60" r="52" stroke="var(--line)"/>${arcs}</svg><div><strong>${value}</strong><small>${caption}</small></div></div>`;
   }
 
@@ -3603,6 +3609,7 @@
 
   function showTaskEditor() {
     taskDateInput.value = selectedKey;
+    updateDateField(taskDateInput);
     clearTaskScheduleFeedback();
     document.body.classList.add("modal-open");
     taskModal.classList.add("is-open");
@@ -3639,6 +3646,18 @@
     taskChallengeNote.hidden = !taskChallengeInput.checked;
   }
 
+  function updateDateField(input) {
+    const display = input.nextElementSibling;
+    const value = input.value;
+    const date = validOrganizerRange(value, value) && dayForKey(value).date;
+    if (input.type !== "date") {
+      input.placeholder = "ГГГГ-ММ-ДД";
+      input.pattern = "[0-9]{4}-[0-9]{2}-[0-9]{2}";
+    }
+    display.textContent = date ? `${formatDate(date)} ${date.getFullYear()}` : "";
+    input.parentElement.classList.toggle("has-date", Boolean(date));
+  }
+
   function saveTaskFromEditor({ allowConflict = false } = {}) {
     const title = taskTitleInput.value.trim();
     if (!title) {
@@ -3650,8 +3669,13 @@
     const sourceKey = selectedKey;
     const targetKey = taskDateInput.value;
     const calendarId = editingTaskCalendarId;
+    if (!validOrganizerRange(targetKey, targetKey)) {
+      taskDateError.textContent = "Укажи существующую дату в формате ГГГГ-ММ-ДД.";
+      taskDateError.hidden = false;
+      taskDateInput.focus();
+      return;
+    }
     const targetDay = dayForKey(targetKey, calendarId);
-    if (formatKey(targetDay.date) !== targetKey) return;
     const sourceTasks = agendaRows(sourceKey, { includeRestHidden: true })
       .filter((row) => row.calendarId === calendarId).map((row) => row.task);
     const existing = editingTaskId === null ? null : sourceTasks.find((task) => task.id === editingTaskId);
@@ -3672,6 +3696,11 @@
     };
     if ((task.endTime && !task.startTime) || (task.startTime && task.startTime === task.endTime)) {
       taskDateError.textContent = "Укажи время начала и отличающееся от него время окончания.";
+      taskDateError.hidden = false;
+      return;
+    }
+    if ([task.startTime, task.endTime].some((value) => value && !validTime(value))) {
+      taskDateError.textContent = "Укажи время в формате ЧЧ:ММ.";
       taskDateError.hidden = false;
       return;
     }
@@ -4812,7 +4841,7 @@
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("sw.js?v=2.0-dev.13").then((registration) => registration.update()).catch(() => {});
+      navigator.serviceWorker.register("sw.js?v=2.0-dev.16").then((registration) => registration.update()).catch(() => {});
     });
   }
 })();

@@ -11,7 +11,7 @@
     <link rel="icon" href="crest-star.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="apple-touch-icon.png?v=2">
     <link rel="manifest" href="manifest.webmanifest?v=2">
-    <link rel="stylesheet" href="styles.css?v=2.0-dev.13">
+    <link rel="stylesheet" href="styles.css?v=2.0-dev.14">
   </head>
   <body>
     <div class="auth-screen" id="authScreen" aria-live="polite">
@@ -448,11 +448,11 @@
         </div>
 
         <div class="task-list" id="taskList"></div>
-        <div class="rest-banner" id="restBanner" hidden>
+        <section class="rest-banner" id="restBanner" aria-labelledby="restHeading" hidden>
           <svg class="rest-illustration" aria-hidden="true" viewBox="0 0 160 110"><ellipse cx="80" cy="53" rx="59" ry="48" fill="currentColor" opacity=".05"/><path d="M82 15C51 15 40 39 47 57c9 24 47 28 68 3-28-4-43-23-33-45Z M27 10v10m-5-5h10M123 15v14m-7-7h14m13 16v9m-5-4.5h10M4 83h152M24 96h112M49 108h62" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          <strong>Приятного отдыха!</strong><span id="restDayIndex"></span>
+          <div class="rest-banner-copy"><h3 id="restHeading">Приятного отдыха!</h3><span id="restDayIndex"></span></div>
           <button class="text-button" id="manageRestButton" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7h8m6 0h4M3 17h4m6 0h8"/><circle cx="14" cy="7" r="3"/><circle cx="10" cy="17" r="3"/></svg>Управление отдыхом</button>
-        </div>
+        </section>
         <button class="add-task-button" id="addTaskButton" type="button" aria-label="Добавить задачу" title="Добавить задачу"><span aria-hidden="true">+</span><span class="add-task-label">Добавить задачу</span></button>
 
         <details class="schedule-details" hidden>
@@ -491,7 +491,10 @@
           </div>
           <label for="taskDateInput">
             <span id="taskDateLabel">Дата</span>
-            <input id="taskDateInput" type="date" min="1000-01-01" max="9999-12-31" required>
+            <span class="crest-date-field">
+              <input id="taskDateInput" type="date" min="1000-01-01" max="9999-12-31" required>
+              <span aria-hidden="true" class="crest-date-display"></span>
+            </span>
           </label>
           <p id="taskDateError" role="alert" hidden></p>
           <span class="task-time-label" aria-hidden="true">Начало / конец</span>
@@ -514,7 +517,7 @@
             <label class="task-challenge" for="taskChallengeInput">
               <img class="task-challenge-icon" src="assets/figma/challenge-switch.svg" alt="">
               <span>Задача на преодоление<small>Не хочу выполнять, но считаю необходимым.</small></span>
-              <input id="taskChallengeInput" type="checkbox" class="settings-switch" role="switch">
+              <input id="taskChallengeInput" type="checkbox" class="settings-switch" role="switch" aria-describedby="taskChallengeNote">
             </label>
             <aside class="task-challenge-note" id="taskChallengeNote" hidden>
               <strong>Сохраняйте баланс</strong>
@@ -571,8 +574,8 @@
 
     <script src="vendor/supabase-2.110.3.js?v=30"></script>
     <script src="supabase/functions/_shared/organizer.js?v=2.0-dev.8"></script>
-    <script src="settings.js?v=2.0-dev.12"></script>
+    <script src="settings.js?v=2.0-dev.13"></script>
     <script src="progress-sync.js?v=2"></script>
-    <script src="script.js?v=2.0-dev.15"></script>
+    <script src="script.js?v=2.0-dev.16"></script>
   </body>
 </html>

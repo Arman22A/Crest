@@ -93,9 +93,9 @@
     let confirmingBackup = false;
     let afterDraw;
 
-    function row(title, { icon, subtitle, statusText, currentDevice, action, trailing, danger, disabled, pressed } = {}) {
+    function row(title, { icon, subtitle, statusText, positiveStatus, action, trailing, danger, disabled, pressed } = {}) {
       const content = `${glyph(icon)}<span class="settings-row-copy"><strong>${esc(title)}</strong>${subtitle ? `<small>${esc(subtitle)}</small>` : ""}
-        ${statusText ? `<small class="settings-device-status${currentDevice ? " is-current" : ""}">${esc(statusText)}</small>` : ""}</span>${trailing ?? (action ? glyph("chevron") : "")}`;
+        ${statusText ? `<small class="settings-row-status${positiveStatus ? " is-positive" : ""}">${esc(statusText)}</small>` : ""}</span>${trailing ?? (action ? glyph("chevron") : "")}`;
       if (!action) return `<div class="settings-row">${content}</div>`;
       return `<button class="settings-row${danger ? " settings-danger" : ""}" type="button" data-action="${esc(action)}"${disabled ? " disabled" : ""}${pressed === undefined ? "" : ` aria-pressed="${pressed}"`}>${content}</button>`;
     }
@@ -268,7 +268,8 @@
         return asyncRegion(async () => {
           await readAgents();
           return list(activeAgents().map((agent, index) => row(agent.name, { icon: "bot",
-            subtitle: `${transportLabel(agent.transport)} · ${modeLabels[agent.mode]}`, action: `agent:${index}` })))
+            subtitle: `${transportLabel(agent.transport)} · ${modeLabels[agent.mode]}`, statusText: "Подключён",
+            positiveStatus: true, action: `agent:${index}` })))
             + (!activeAgents().length ? note("Подключённых агентов нет.") : "")
             + agentData.proposals.map((item, index) => `<section class="settings-confirm"><h3>${esc(operations[item.action] || item.action)}</h3>
               <p>${esc(item.name)}</p><pre>${esc(JSON.stringify(item.args, null, 2))}</pre>${item.status === "pending"
@@ -311,8 +312,7 @@
           const info = deviceInfo(item.browser);
           return row(item.label || info.label, { icon: info.icon, subtitle: info.platform,
             statusText: item.current_device ? "Активно сейчас" : `${date(item.last_active)}, ${time(item.last_active)}`,
-            currentDevice: item.current_device,
-          action: item.id ? `device:${items.indexOf(item)}` : undefined });
+            positiveStatus: item.current_device, action: item.id ? `device:${items.indexOf(item)}` : undefined });
         };
         const others = items.filter((item) => !item.current_device);
         return section("Текущее устройство") + list(items.filter((item) => item.current_device).map(deviceRow))

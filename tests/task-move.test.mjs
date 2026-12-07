@@ -8,7 +8,9 @@ const save = script.slice(script.indexOf("  function saveTaskFromEditor("),
   script.indexOf("  function deleteTaskFromEditor()"));
 const schedule = script.slice(script.indexOf("  function validTime("),
   script.indexOf("  function refreshCurrentDate("));
-const clock = vm.runInNewContext(schedule + "({ taskScheduleTime, scheduleInterval, nextFreeScheduleStart });");
+const clock = vm.runInNewContext(schedule + "({ validTime, taskScheduleTime, scheduleInterval, nextFreeScheduleStart });");
+const range = script.slice(script.indexOf("  function validOrganizerRange("), script.indexOf("  function periodAnalysis("));
+const dateKey = script.slice(script.indexOf("  function isDateKey("), script.indexOf("  function validTime("));
 
 function fixture({ duplicate = false } = {}) {
   const task = { id: "original", title: "Test", type: "work", meta: "Description",
@@ -38,10 +40,10 @@ function fixture({ duplicate = false } = {}) {
     taskStartInput: { value: task.startTime },
     taskEndInput: { value: task.endTime },
     taskChallengeInput: { checked: task.challenge },
-    taskDateInput: { value: "2026-11-30", reportValidity: () => true },
+    taskDateInput: { value: "2026-11-30", reportValidity: () => true, focus() {} },
     taskDateError: { hidden: true },
     dayForKey: (key) => ({ key, date: new Date(key + "T12:00:00Z") }),
-    formatKey: (date) => date.toISOString().slice(0, 10),
+    formatKey: (date) => Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 10) : "",
     effectiveDay: ({ key }) => plans[key],
     ensureDayPlan: (key) => plans[key],
     ensureEntry: (key) => entries[key],
@@ -49,11 +51,13 @@ function fixture({ duplicate = false } = {}) {
     readEntryForCalendar: (key) => entries[key],
     calendarStore: () => ({}),
     scheduleInterval: clock.scheduleInterval,
+    validTime: clock.validTime,
     occupiedScheduleIntervals: () => [],
     saveState: () => { saves++; },
     openDay: (key) => { context.selectedKey = key; },
     renderStats() {}
   };
+  vm.runInNewContext(dateKey + range, context);
   return { task, plans, entries, context, run: () => vm.runInNewContext(save + "saveTaskFromEditor();", context),
     saves: () => saves };
 }
@@ -72,6 +76,18 @@ test("moving a completed task into the past preserves its identity and both days
   assert.equal(plans["2026-11-30"].focus, "Destination");
   assert.equal(context.selectedKey, "2026-11-30");
   assert.equal(saves(), 1);
+});
+
+test("the text fallback rejects impossible dates and invalid times without writing", () => {
+  const { context, run, saves } = fixture();
+  context.taskDateInput.value = "2026-11-31";
+  run();
+  assert.equal(context.taskDateError.hidden, false);
+  context.taskDateInput.value = "2026-11-30";
+  context.taskStartInput.value = "29:00";
+  run();
+  assert.match(context.taskDateError.textContent, /ЧЧ:ММ/);
+  assert.equal(saves(), 0);
 });
 
 test("a conflicting legacy ID leaves both days unchanged", () => {
