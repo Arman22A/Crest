@@ -3,6 +3,58 @@ import test from "node:test";
 import "../supabase/functions/_shared/organizer.js";
 
 const { weighted, ratio, stability, habitTotals, periodKeys, timeDistribution } = globalThis.CrestOrganizer;
+const { analyze, compareKpi, kpiMethodVersion } = globalThis.CrestOrganizer;
+
+test("past stability alone does not give a score to an empty day or rest day", () => {
+  const days = periodKeys("2026-12-07", "2026-12-10");
+  const rows = day => day === days[0] || day === days[1] || day === days[3] ? [{ task: {}, done: day !== days[0] }] : [];
+  const analysis = dates => analyze(dates, days[3], rows, [], () => 0, day => day === days[3] ? { id: "rest" } : null);
+  assert.equal(analysis([days[0]]).kpi, 0);
+  assert.equal(analysis([days[1]]).kpi, 77.5);
+  assert.equal(analysis([days[2]]).kpi, null);
+  assert.equal(analysis([days[3]]).kpi, null);
+  assert.deepEqual(analysis(days).series, [0, 100, null, null]);
+  assert.equal(analysis(days).kpi, 42.5);
+  assert.equal(analysis(days).kpiMethodVersion, kpiMethodVersion);
+});
+
+test("comparison separates points and percent, including zero and missing bases", () => {
+  assert.deepEqual(compareKpi(77.5, 0), { absolute: 77.5, relative: null });
+  assert.deepEqual(compareKpi(77.5, 50), { absolute: 27.5, relative: 55 });
+  assert.deepEqual(compareKpi(0, 50), { absolute: -50, relative: -100 });
+  assert.deepEqual(compareKpi(0, 0), { absolute: 0, relative: null });
+  assert.equal(compareKpi(null, 0), null);
+  assert.equal(compareKpi(50, null), null);
+});
+
+test("future completion and the future part of an overnight interval remain Other until that date", () => {
+  const days = periodKeys("2026-12-07", "2026-12-09");
+  const rows = day => day === days[0] ? [{ done: true, task: { type: "sleep", startTime: "23:00", endTime: "07:00" } }]
+    : day === days[1] ? [{ done: true, task: { type: "work", startTime: "09:00", endTime: "10:00" } }] : [];
+  const analysis = today => analyze(days, today, rows, [], () => 0, () => null).time;
+  assert.deepEqual(analysis("2026-12-06"), [{ type: null, minutes: 4320 }]);
+  assert.deepEqual(analysis(days[0]), [{ type: "sleep", minutes: 60 }, { type: null, minutes: 4260 }]);
+  assert.deepEqual(analysis(days[1]), [
+    { type: "sleep", minutes: 480 }, { type: "work", minutes: 60 }, { type: null, minutes: 3780 }
+  ]);
+});
+
+test("rest still excludes daily KPI but counts open and closed habit cycles under existing rules", () => {
+  const dates = periodKeys("2026-12-07", "2026-12-13");
+  const habit = { id: "h", versions: [{ from: dates[0], unit: "fact", frequency: "weekly", every: 3, amount: 1 }] };
+  const rest = day => day === dates[0] || day === dates[1] ? { id: "rest" } : null;
+  const value = (_, day) => day === dates[0] ? 1 : 0;
+  const run = (days, today, observation = value) => analyze(days, today, () => [], [habit], observation, rest);
+  assert.equal(run([dates[0]], dates[2]).kpi, null);
+  const open = run(dates, dates[2]);
+  assert.equal(open.kpi, null);
+  assert.equal(open.habits[0].actual, 1);
+  assert.equal(open.habits[0].provisional, true);
+  const closed = run(dates, "2026-12-14");
+  assert.equal(closed.habits[0].target, 3);
+  assert.equal(closed.kpi, 100 / 3);
+  assert.equal(run(dates, "2026-12-14", (_, day) => Number(day <= dates[2])).kpi, 100);
+});
 
 test("absent components do not count as zero and stability needs two days", () => {
   assert.equal(weighted([100, null, null, null]), 100);

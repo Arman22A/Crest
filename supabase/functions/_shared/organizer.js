@@ -1,5 +1,6 @@
 (function () {
   const weights = [35, 30, 20, 15];
+  const kpiMethodVersion = "crest-kpi-v2";
   const dayMs = 86400000;
   const ordinal = (key) => Date.parse(key + "T00:00:00Z") / dayMs;
   const dateKey = (day) => new Date(day * dayMs).toISOString().slice(0, 10);
@@ -114,18 +115,20 @@
     return keys;
   }
 
-  function timeDistribution(keys, rowsFor, intervalFor) {
+  function timeDistribution(keys, rowsFor, intervalFor, current = keys.at(-1)) {
     const minutes = keys.length * 1440;
     if (!minutes) return [];
     const first = ordinal(keys[0]);
+    const elapsedMinutes = Math.min(minutes, (ordinal(current) - first + 1) * 1440);
     const blocks = [];
     for (const key of [shift(keys[0], -1), ...keys]) {
+      if (key > current) break;
       const offset = (ordinal(key) - first) * 1440;
       for (const row of rowsFor(key)) {
         const interval = row.done && intervalFor(row.task);
         if (!interval) continue;
         const start = Math.max(0, offset + interval.start);
-        const end = Math.min(minutes, offset + interval.end);
+        const end = Math.min(elapsedMinutes, offset + interval.end);
         if (start < end) blocks.push({ start, end, type: row.task.type });
       }
     }
@@ -164,6 +167,12 @@
     return row.done || !cycle || cycle.end < current;
   }
 
+  function compareKpi(current, base) {
+    if (!Number.isFinite(current) || !Number.isFinite(base)) return null;
+    const absolute = current - base;
+    return { absolute, relative: base > 0 ? 100 * absolute / base : null };
+  }
+
   function analyze(keys, current, rowsFor, habits, valueFor, restFor) {
     const elapsed = keys.filter((key) => key <= current);
     const readHabits = (dates, length) => habits.map((habit) => ({
@@ -190,12 +199,14 @@
     const stabilitySeries = keys.length === 1 && elapsed.length
       ? periodKeys(shift(elapsed[0], -6), elapsed[0]).map(daily) : series;
     const rests = elapsed.map(restFor).filter(Boolean);
-    return { ...base, series,
-      kpi: keys.length === 1 && restFor(keys[0]) ? null : weighted([...base.values, stability(stabilitySeries)]),
-      time: timeDistribution(keys, rowsFor, interval),
+    const hasMainComponent = base.values.some(Number.isFinite);
+    return { ...base, series, kpiMethodVersion,
+      kpi: !hasMainComponent || (keys.length === 1 && restFor(keys[0]))
+        ? null : weighted([...base.values, stability(stabilitySeries)]),
+      time: timeDistribution(keys, rowsFor, interval, current),
       restDays: rests.length, elapsed: elapsed.length, restPeriods: new Set(rests.map(({ id }) => id)).size };
   }
 
   globalThis.CrestOrganizer = { shift, weekday, weighted, ratio, stability, habitRule, due, autoDue, habitTotals,
-    periodKeys, timeDistribution, interval, analyze, scheduleRowCounts };
+    periodKeys, timeDistribution, interval, analyze, scheduleRowCounts, compareKpi, kpiMethodVersion };
 })();

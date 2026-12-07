@@ -336,7 +336,8 @@
     syncStatus: () => syncStatus.textContent, rpc: organizerRpc,
     syncConflict: () => Boolean(state.localSync?.conflict), resolveSyncConflict,
     agentUrl: `${supabaseUrl}/functions/v1/crest-agent-api`,
-    backupPayload: organizerBackupPayload, validBackup: validOrganizerBackup, localBackups: readOrganizerBackups,
+    backupEnvelope: organizerBackupEnvelope, validBackup: validOrganizerBackup, localBackups: readOrganizerBackups,
+    kpiMethodVersion: organizer.kpiMethodVersion,
     makeLocalBackup: makeOrganizerBackup, restore: restoreOrganizerBackup,
     push: pushCloudState, download: downloadOrganizerFile, exportCsv: exportOrganizerCsv,
     printAnalytics: () => { showOrganizerPage("analytics"); window.print(); },
@@ -1470,6 +1471,7 @@
     today = nextToday;
     renderCalendar();
     renderStats();
+    if (organizerPage === "analytics") renderAnalytics();
     return true;
   }
 
@@ -2969,8 +2971,10 @@
       ? periodAnalysis(organizer.periodKeys(compareStart, compareEnd)) : null;
     const decimal = (n) => Number.isFinite(n) ? new Intl.NumberFormat("ru", { maximumFractionDigits: 1 }).format(n) : "—";
     const percentage = (n) => Number.isFinite(n) ? `${decimal(n)}%` : "—";
-    const relative = comparison && main.kpi !== null && comparison.kpi > 0
-      ? (main.kpi - comparison.kpi) / comparison.kpi * 100 : null;
+    const delta = comparison && organizer.compareKpi(main.kpi, comparison.kpi);
+    const signed = (n) => Math.abs(n) < 0.05 ? "0" : (n > 0 ? "+" : "") + decimal(n);
+    const kpi = (value) => Number.isFinite(value)
+      ? `<strong class="metric">${percentage(value)}</strong>` : '<strong class="analytics-no-kpi">Нет данных</strong>';
     const block = (title, first, second = "", kind = "") => `<section class="analytics-block ${kind}"><h3>${title}${kind === "analytics-rest" ? '<img src="assets/figma/analytics-rest.svg" alt="">' : ""}</h3>
       <div class="analytics-comparison ${comparison ? "is-comparing" : ""}"><div>${first}</div>
       ${comparison ? `<div>${second}</div>` : ""}</div></section>`;
@@ -3006,6 +3010,7 @@
     const rest = (data, dates) => {
       const normal = data.elapsed - data.restDays;
       const restDays = dates.filter((key) => key <= formatKey(today) && restFor(key));
+      const selectedDates = new Set(dates);
       const anchor = dayForKey(restDays.at(-1) || dates.find((key) => key === formatKey(today)) || dates.at(-1)).date;
       const month = calendarPeriod(anchor, "month");
       const showMonth = dates.length <= 31 || restDays.length > 0;
@@ -3018,7 +3023,8 @@
         ${showMonth ? `<div class="analytics-rest-calendar"><p>${month.title}</p><div>
           ${["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map((item) => `<small>${item}</small>`).join("")}
           ${"<span></span>".repeat(month.offset)}${month.dates.map((date) => {
-            const resting = restFor(formatKey(date));
+            const key = formatKey(date);
+            const resting = selectedDates.has(key) && restFor(key);
             return `<span class="${resting ? "is-rest-day" : ""}" title="${formatDate(date)}${resting ? " · Отдых" : ""}">${date.getDate()}</span>`;
           }).join("")}</div></div>` : ""}`;
     };
@@ -3032,21 +3038,44 @@
     };
     output.innerHTML = `<div class="analytics-dates"><span>${dateRange(keys)}</span>
       ${comparison ? `<span>${dateRange(compareKeys)} <button type="button" class="icon-button crest-dismiss" data-clear-comparison aria-label="Убрать сравнение" title="Убрать сравнение"></button></span>` : ""}</div>
-      ${block("Личная эффективность", `<strong class="metric">${percentage(main.kpi)}</strong>
-        ${comparison ? ` <span class="kpi-delta" data-direction="${Math.sign(relative || 0)}">${relative === null ? "—" : (relative > 0 ? "+" : "") + percentage(relative)}</span>` : ""}
-        ${performanceChart(main.series, keys)}`, comparison ? `<strong class="metric">${percentage(comparison.kpi)}</strong>${performanceChart(comparison.series, compareKeys, 1)}` : "", "analytics-performance")}
+      ${block("Личная эффективность", `<div class="analytics-kpi-heading">${kpi(main.kpi)}
+        ${delta ? `<span class="kpi-delta" data-direction="${Math.sign(delta.absolute)}">
+          <span data-kpi-delta="absolute" title="Абсолютное изменение">${signed(delta.absolute)} п. п.</span>
+          <span data-kpi-delta="relative" title="${delta.relative === null ? "При нулевой базе относительное изменение не определено" : "Относительное изменение"}">${delta.relative === null ? "—" : signed(delta.relative) + "%"}</span>
+        </span>` : ""}</div>
+        ${performanceChart(main.series, keys)}`, comparison ? `<div class="analytics-kpi-heading">${kpi(comparison.kpi)}</div>${performanceChart(comparison.series, compareKeys, 1)}` : "", "analytics-performance")}
       ${block("Распределение времени", time(main), comparison ? time(comparison) : "")}
       ${block("Выполнение расписания", schedule(main, keys), comparison ? schedule(comparison, compareKeys) : "")}
       ${block("Общий план привычек", habits(main), comparison ? habits(comparison) : "")}
-      ${block("Отдых", rest(main, keys), comparison ? rest(comparison, compareKeys) : "", "analytics-rest")}`;
+      ${block("Отдых", rest(main, keys), comparison ? rest(comparison, compareKeys) : "", "analytics-rest")}
+      <p class="analytics-method-version">Методика KPI: ${main.kpiMethodVersion}</p>`;
     output.querySelectorAll("[data-chart-range]").forEach((chart) => {
       const index = Number(chart.dataset.chartRange);
       const series = index === 0 ? main.series : comparison.series;
       const dates = index === 0 ? keys : organizer.periodKeys(compareStart, compareEnd);
-      chart.onpointermove = (event) => {
+      const readout = chart.closest(".analytics-series").nextElementSibling;
+      let point = -1;
+      const select = (next) => {
+        if (next === point) return;
+        point = next;
+        const label = `${dates[point]} · ${Number.isFinite(series[point]) ? percentage(series[point]) : "Нет данных"}`;
+        readout.textContent = label;
+        chart.setAttribute("aria-valuenow", String(point + 1));
+        chart.setAttribute("aria-valuetext", label);
+      };
+      const fromPointer = (event) => {
         const box = chart.getBoundingClientRect();
-        const point = Math.max(0, Math.min(series.length - 1, Math.round((event.clientX - box.left) / box.width * (series.length - 1))));
-        chart.closest(".analytics-series").nextElementSibling.textContent = `${dates[point]} · ${percentage(series[point])}`;
+        if (box.width) select(Math.max(0, Math.min(series.length - 1, Math.round((event.clientX - box.left) / box.width * (series.length - 1)))));
+      };
+      chart.onpointermove = fromPointer;
+      chart.onclick = (event) => { if (event.detail) fromPointer(event); };
+      chart.onfocus = () => { if (point < 0) select(0); };
+      chart.onkeydown = (event) => {
+        const step = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[event.key];
+        if (!step && event.key !== "Home" && event.key !== "End") return;
+        event.preventDefault();
+        select(event.key === "Home" ? 0 : event.key === "End" ? series.length - 1
+          : Math.max(0, Math.min(series.length - 1, Math.max(0, point) + step)));
       };
     });
     const clear = output.querySelector("[data-clear-comparison]");
@@ -3067,7 +3096,7 @@
   }
 
   function performanceChart(series, keys, range = 0) {
-    if (!series.some(Number.isFinite)) return "<p>Нет данных</p>";
+    if (!series.some(Number.isFinite)) return "";
     let previous = null;
     const segments = [];
     const isolated = [];
@@ -3083,7 +3112,9 @@
     const marks = [...new Set([0, .25, .5, .75, 1].map((fraction) => Math.round((keys.length - 1) * fraction)))];
     const text = `<div class="analytics-series"><div class="analytics-axis-y" aria-hidden="true">${[100,75,50,25,0].map((value) => `<span>${value}</span>`).join("")}</div>
       <div class="analytics-series-panel"><svg class="analytics-chart" data-chart-range="${range}"
-      viewBox="0 0 600 120" preserveAspectRatio="none" role="img" aria-label="Динамика личной эффективности">
+      viewBox="0 0 600 120" preserveAspectRatio="none" tabindex="0" role="slider" aria-label="Дата на графике личной эффективности"
+      aria-valuemin="1" aria-valuemax="${series.length}" aria-valuenow="1"
+      aria-valuetext="${keys[0]} · ${Number.isFinite(series[0]) ? escapeAttribute(new Intl.NumberFormat("ru", { maximumFractionDigits: 1 }).format(series[0])) + "%" : "Нет данных"}">
       <path d="M0 10H600M0 35H600M0 60H600M0 85H600M0 110H600" class="chart-grid-line"/>
       ${segments.map(([a, b]) => `<path pathLength="1" d="M${a.x} ${a.y}L${b.x} ${b.y}" class="chart-performance-line"
         data-direction="${Math.sign(a.y - b.y)}"/>`).join("")}
@@ -3486,6 +3517,13 @@
     return payload;
   }
 
+  function organizerBackupEnvelope() {
+    let restoredFromKpiMethodVersion;
+    try { restoredFromKpiMethodVersion = localStorage.getItem(`${storageKey}:restored-kpi-method`); } catch {}
+    return { format: "crest-progress-v2", at: new Date().toISOString(), kpiMethodVersion: organizer.kpiMethodVersion,
+      restoredFromKpiMethodVersion: restoredFromKpiMethodVersion || null, payload: organizerBackupPayload() };
+  }
+
   function downloadOrganizerFile(name, body, type) {
     const uri = URL.createObjectURL(new Blob([body], { type }));
     const link = document.createElement("a");
@@ -3505,7 +3543,7 @@
   }
 
   function makeOrganizerBackup(existing = readOrganizerBackups()) {
-    const backup = { format: "crest-progress-v2", at: new Date().toISOString(), payload: organizerBackupPayload() };
+    const backup = organizerBackupEnvelope();
     const next = [backup, ...existing].slice(0, 5);
     try { localStorage.setItem(organizerBackupKey(), JSON.stringify(next)); }
     catch { return null; }
@@ -3518,7 +3556,7 @@
     settings.open("data");
   }
 
-  async function restoreOrganizerBackup(payload) {
+  async function restoreOrganizerBackup(payload, sourceKpiMethodVersion) {
     if (!validOrganizerBackup(payload)) throw new Error("Invalid backup");
     if (!window.confirm("Восстановить записи из выбранной копии? Текущие записи будут сохранены отдельной копией.")) return false;
     captureActiveNotesDraft();
@@ -3559,6 +3597,10 @@
       migrateState();
       saveState({ skipCloud: true });
     }
+    // Keep provenance local; restored primary records and cloud revisions do not contain a cached KPI.
+    const sourceVersion = typeof sourceKpiMethodVersion === "string" && /^[a-z0-9][a-z0-9._-]{0,63}$/i.test(sourceKpiMethodVersion)
+      ? sourceKpiMethodVersion : "unknown";
+    try { localStorage.setItem(`${storageKey}:restored-kpi-method`, sourceVersion); } catch {}
     closeProfileModal();
     applyTheme(state.theme);
     applyAccent(state.accent);
@@ -5005,7 +5047,7 @@
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("sw.js?v=2.0-dev.18").then((registration) => registration.update()).catch(() => {});
+      navigator.serviceWorker.register("sw.js?v=2.0-dev.19").then((registration) => registration.update()).catch(() => {});
     });
   }
 })();

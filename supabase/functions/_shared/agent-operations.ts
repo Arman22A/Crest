@@ -98,7 +98,7 @@ export function executeAgentAction(original: Json, action: string, args: Json, n
     }
     const analysis = organizer.analyze(keys, current, rowsFor, habits, valueFor, restFor);
     return { result: { planned: analysis.total, completed: analysis.done, schedulePercent: analysis.values[0],
-      kpi: analysis.kpi, habits: analysis.habits, time: analysis.time,
+      kpi: analysis.kpi, kpiMethodVersion: analysis.kpiMethodVersion, habits: analysis.habits, time: analysis.time,
       restDays: analysis.restDays, restPeriods: analysis.restPeriods, dates: keys, series: analysis.series } };
   }
   const payload = structuredClone(original);

@@ -4,6 +4,7 @@ import test from "node:test";
 import vm from "node:vm";
 import { validateProgressPayload } from "../supabase/functions/_shared/validation.ts";
 import "../progress-sync.js";
+import "../supabase/functions/_shared/organizer.js";
 
 const source = readFileSync(new URL("../script.js", import.meta.url), "utf8");
 const slice = (from, to) => source.slice(source.indexOf(`  function ${from}(`), source.indexOf(`  function ${to}(`));
@@ -38,7 +39,7 @@ function harness(disk, rpc, { preview = false } = {}) {
   const context = {
     state, storageKey: userKey, bootstrapUserId: preview ? null : "test", localPreview: preview,
     navigator: { locks: sharedLocks(disk) }, sharedProgressText, tabSnapshot: structuredClone(state),
-    progressSync: globalThis.CrestProgressSync, structuredClone, calendarBlue: "#286fb4",
+    progressSync: globalThis.CrestProgressSync, organizer: globalThis.CrestOrganizer, structuredClone, calendarBlue: "#286fb4",
     today: new Date(date + "T12:00:00Z"), selectedKey: date, organizerPage: "calendar", activeModal: null,
     isCloudBusy: false, isApplyingCloud: false, cloudSaveTimer: null, cloudPullTimer: null, notesCloudSaveTimer: null,
     plannedDays: [{ key: date, tasks: [task("starter")], focus: "starter", date: new Date(date + "T12:00:00Z") }],
@@ -64,7 +65,7 @@ function harness(disk, rpc, { preview = false } = {}) {
     source.slice(source.indexOf("  async function restoreOrganizerBackup("), source.indexOf("  function exportOrganizerCsv(")),
     source.slice(asyncStart, source.indexOf("  async function cloudRequest(")),
     slice("readStoredState", "formatDate"),
-    "({ migrateState, pushCloudState, pullCloudState, saveState, restoreOrganizerBackup, organizerBackupPayload, exportProgressState, readSharedProgress, resolveSyncConflict, readOrganizerBackups })"
+    "({ migrateState, pushCloudState, pullCloudState, saveState, restoreOrganizerBackup, organizerBackupPayload, organizerBackupEnvelope, exportProgressState, readSharedProgress, resolveSyncConflict, readOrganizerBackups })"
   ].join("\n"), context);
   api.migrateState({ persist: preview });
   context.tabSnapshot = structuredClone(state);
@@ -122,6 +123,25 @@ test("V1 migration, JSON export, restore and re-migration preserve historical da
   delete restored.localUpdatedAt;
   delete payload.localUpdatedAt;
   assert.deepEqual(restored, payload);
+});
+
+test("KPI method metadata survives export, restore and reload without changing the source records", async () => {
+  const disk = new Map([[userKey, JSON.stringify(v1())]]);
+  const app = harness(disk, null, { preview: true });
+  const old = JSON.parse(JSON.stringify(app.organizerBackupEnvelope().payload));
+  assert.equal(app.organizerBackupEnvelope().kpiMethodVersion, "crest-kpi-v2");
+  assert.equal(app.organizerBackupEnvelope().restoredFromKpiMethodVersion, null);
+  assert.equal(await app.restoreOrganizerBackup(old, "crest-kpi-v1"), true);
+  const restarted = harness(disk, null, { preview: true });
+  const next = JSON.parse(JSON.stringify(restarted.organizerBackupEnvelope()));
+  assert.equal(next.kpiMethodVersion, "crest-kpi-v2");
+  assert.equal(next.restoredFromKpiMethodVersion, "crest-kpi-v1");
+  assert.equal("kpiMethodVersion" in next.payload, false);
+  assert.deepEqual(next.payload.calendarData, old.calendarData);
+  assert.deepEqual(next.payload.habitMarksV2, old.habitMarksV2);
+  assert.equal(restarted.readOrganizerBackups()[0].kpiMethodVersion, "crest-kpi-v2");
+  assert.equal(await restarted.restoreOrganizerBackup(old), true);
+  assert.equal(restarted.organizerBackupEnvelope().restoredFromKpiMethodVersion, "unknown");
 });
 
 test("offline edit survives closing and reopening and reaches another device after revision conflict", async () => {

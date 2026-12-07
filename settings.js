@@ -245,7 +245,9 @@
       ]);
       if (route === "import") return `<form class="settings-form" data-form="import"><label>Копия Crest (.json)
         <input name="file" type="file" accept=".json,application/json" required></label><button class="primary-button">Проверить файл</button></form>
-        ${draftImport ? `<section class="settings-confirm"><h3>Восстановить данные из файла?</h3><button class="primary-button" type="button" data-action="restoreImport">Восстановить</button>${link("Отмена", "cancelImport")}</section>` : ""}`;
+        ${draftImport ? `<section class="settings-confirm"><h3>Восстановить данные из файла?</h3>
+          <p>Методика KPI в копии: ${esc(draftImport.kpiMethodVersion || "не указана")}. История будет пересчитана по ${esc(app.kpiMethodVersion)}.</p>
+          <button class="primary-button" type="button" data-action="restoreImport">Восстановить</button>${link("Отмена", "cancelImport")}</section>` : ""}`;
       if (route === "integrations") {
         const body = () => list([
           row("API", { icon: "api", subtitle: "Программный доступ к Crest", action: "go:api" }),
@@ -517,16 +519,16 @@
         } else if (!app.makeLocalBackup()) throw new Error();
         if (current()) { confirmingBackup = false; change("data", { focus: false, message: "Резервная копия создана." }); }
       } else if (action === "restoreBackup" || action === "restoreImport") {
-        const item = detail;
-        const payload = action === "restoreImport" ? draftImport : item.payload || await app.rpc("crest_read_backup", { p_id: item.id });
-        if (current()) await app.restore(payload);
+        const item = action === "restoreImport" ? draftImport : detail;
+        const payload = item.payload || await app.rpc("crest_read_backup", { p_id: item.id });
+        if (current()) await app.restore(payload, item.kpiMethodVersion);
       } else if (action === "deleteBackup") {
         if (!confirm("Удалить эту ручную резервную копию?")) return;
         if (!await app.rpc("crest_delete_manual_backup", { p_id: detail.id })) throw new Error();
         if (current()) change("backups");
       } else if (action === "exportJson" || action === "downloadBackup") {
-        const backup = action === "downloadBackup" ? detail : { format: "crest-progress-v2", at: new Date().toISOString(), payload: app.backupPayload() };
-        app.download(`crest-${backup.at.slice(0, 10)}.json`, JSON.stringify({ format: backup.format, at: backup.at, payload: backup.payload }), "application/json");
+        const { format, at, payload, kpiMethodVersion, restoredFromKpiMethodVersion } = action === "downloadBackup" ? detail : app.backupEnvelope();
+        app.download(`crest-${at.slice(0, 10)}.json`, JSON.stringify({ format, at, payload, kpiMethodVersion, restoredFromKpiMethodVersion }), "application/json");
       } else if (action === "exportCsv") app.exportCsv();
       else if (action === "exportPdf") app.printAnalytics();
       else if (action === "registerPasskey" || action === "removePasskey") {
@@ -579,7 +581,12 @@
             if (!file || file.size > 2_000_000) throw new Error();
             const parsed = JSON.parse(await file.text());
             if (parsed.format !== "crest-progress-v2" || !app.validBackup(parsed.payload)) throw new Error();
-            if (current()) { draftImport = parsed.payload; change("import", { focus: false }); }
+            const version = parsed.kpiMethodVersion;
+            if (current()) {
+              draftImport = { payload: parsed.payload,
+                kpiMethodVersion: typeof version === "string" && /^[a-z0-9][a-z0-9._-]{0,63}$/i.test(version) ? version : null };
+              change("import", { focus: false });
+            }
           } catch {
             if (current()) status("Это не совместимая резервная копия Crest.", true);
           }

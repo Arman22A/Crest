@@ -2921,6 +2921,13 @@ html[data-theme="dark"] {
 .chart-readout { min-height: 1.2em; color: var(--muted); }
 .kpi-delta[data-direction="1"] { color: var(--green); }
 .kpi-delta[data-direction="-1"] { color: var(--coral); }
+.analytics-kpi-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 12px; }
+.analytics-kpi-heading .kpi-delta { display: inline-flex; flex-wrap: wrap; gap: 5px 10px; font-size: 13px; }
+.analytics-kpi-heading .kpi-delta > span { white-space: nowrap; }
+.analytics-no-kpi { color: var(--muted); font-size: 16px; }
+.analytics-method-version { display: none; }
+@media print { .analytics-method-version { display: block; font-size: 12px; } }
+.analytics-chart:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 @media (prefers-reduced-motion: no-preference) {
   .organizer-layout:not(.rail-dragging) { transition: grid-template-columns 220ms ease-out; }
   .organizer-page:not([hidden]) { animation: organizer-fade 300ms ease; }

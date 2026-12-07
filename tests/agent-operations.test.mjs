@@ -88,3 +88,19 @@ test("agent completion of one quantitative task leaves the actual result and oth
   assert.deepEqual(result.tasks.map(({ done }) => done), [false, true]);
   assert.throws(() => executeAgentAction(payload, "habit.manage", { id: "read", date: "2026-12-07", value: 49 }, now));
 });
+
+test("analytics API identifies the active KPI method and uses the account date for completed time", () => {
+  const data = fixture();
+  data.reminderTimezone = "Europe/Moscow";
+  Object.assign(data.calendarData.tasks.dayPlans[from].tasks[0], { startTime: "08:00", endTime: "09:00" });
+  const args = { start: to, end: from };
+  const read = (at) => executeAgentAction(data, "analytics.read", args, at).result;
+  const before = read("2026-12-05T20:59:59Z");
+  assert.equal(before.kpiMethodVersion, "crest-kpi-v2");
+  assert.equal(before.kpi, null);
+  assert.deepEqual(before.time, [{ type: null, minutes: 2880 }]);
+  const after = read("2026-12-05T21:00:00Z");
+  assert.equal(after.kpi, 100);
+  assert.deepEqual(after.time, [{ type: "work", minutes: 60 }, { type: null, minutes: 2820 }]);
+  assert.equal(data.calendarData.tasks.entries[from].tasks.original, true);
+});
