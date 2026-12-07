@@ -181,7 +181,7 @@
     </main>
     <dialog class="organizer-dialog" id="organizerDialog" aria-labelledby="organizerDialogTitle"></dialog>
     <dialog class="organizer-dialog organizer-search" id="organizerSearch" aria-labelledby="organizerSearchTitle"></dialog>
-    <div class="schedule-task-actions calendar-date-actions" id="calendarDateActions" popover aria-label="Действия с датой">
+    <div class="schedule-task-actions calendar-date-actions" id="calendarDateActions" popover="manual" aria-label="Действия с датой">
       <button type="button" data-date-action="range"><img src="assets/figma/date-range.svg" alt="">Выбрать период</button>
       <button type="button" data-date-action="compare"><img src="assets/figma/date-compare.svg" alt="">Сравнить с другой датой</button>
       <button type="button" data-date-action="rest"><img src="assets/figma/date-rest.svg" alt=""><span>Запланировать отдых</span></button>
@@ -497,6 +497,10 @@
             </span>
           </label>
           <p id="taskDateError" role="alert" hidden></p>
+          <div class="task-conflict" id="habitMoveConflict" hidden>
+            <p id="habitMoveMessage" role="status"></p>
+            <button class="secondary-button compact-button" id="confirmHabitMove" type="button">Подтвердить перенос</button>
+          </div>
           <span class="task-time-label" aria-hidden="true">Начало / конец</span>
           <div class="task-time-fields">
             <label for="taskStartInput"><span>Начало</span><input id="taskStartInput" type="time"></label>
@@ -575,7 +579,7 @@
     <script src="vendor/supabase-2.110.3.js?v=30"></script>
     <script src="supabase/functions/_shared/organizer.js?v=2.0-dev.8"></script>
     <script src="settings.js?v=2.0-dev.13"></script>
-    <script src="progress-sync.js?v=2"></script>
-    <script src="script.js?v=2.0-dev.16"></script>
+    <script src="progress-sync.js?v=3"></script>
+    <script src="script.js?v=2.0-dev.17"></script>
   </body>
 </html>

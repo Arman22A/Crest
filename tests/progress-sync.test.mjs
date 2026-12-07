@@ -71,6 +71,26 @@ test("linked habit completion follows a concurrently moved task", () => {
   assert.equal(result.habitMarksV2["habit-1:" + d2].value, 1);
 });
 
+test("sync preserves 45 independent minutes against a concurrent 20 minute task transfer", () => {
+  const markKey = (date) => "habit-1:" + date;
+  const measurement = (date, value) => ({ habitId: "habit-1", date, value, updatedAt: at(12) });
+  const base = make({ [d1]: [task("a")] }, { [d1]: { a: true } });
+  base.habitMarksV2 = { [markKey(d1)]: measurement(d1, 20) };
+  const server = structuredClone(base);
+  server.habitMarksV2[markKey(d2)] = measurement(d2, 45);
+  const local = make({ [d1]: [], [d2]: [task("a")] }, { [d2]: { a: true } });
+  local.habitMarksV2 = { [markKey(d1)]: { ...measurement(d1, 0), skipSchedule: true }, [markKey(d2)]: measurement(d2, 20) };
+  for (const [left, right] of [[server, local], [local, server]]) {
+    const result = merge(base, left, right);
+    assert.equal(result.habitMarksV2[markKey(d1)].value, 20);
+    assert.equal(result.habitMarksV2[markKey(d1)].skipSchedule, true);
+    assert.equal(result.habitMarksV2[markKey(d2)].value, 45);
+    assert.equal(rows(result, d1).length, 0);
+    assert.equal(rows(result, d2).length, 1);
+    assert.equal(mark(result, d2, "a"), true);
+  }
+});
+
 test("deletion wins over concurrent move, edit, or unchanged stale snapshot", () => {
   const base = make({ [d1]: [task("a"), task("b")] }, { [d1]: { a: true } });
   const removed = make({ [d1]: [task("b")] });

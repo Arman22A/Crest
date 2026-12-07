@@ -48,10 +48,12 @@
   let lastDisciplineStreak = null;
   let backgroundedAt = null;
   let screenLocked = false;
-  let calendarAnchor = today;
-  let calendarScale = "month";
+  const calendarViewKey = `${storageKey}:calendar-view-v2`;
+  const calendarView = readCalendarView();
+  let calendarAnchor = calendarView.anchor;
+  let calendarScale = calendarView.scale;
   let dateSelection = null;
-  let selectedKey = formatKey(today);
+  let selectedKey = calendarView.selected;
   let activeModal = null;
   let isEditingDay = false;
   let cloudSaveTimer = null;
@@ -126,6 +128,9 @@
   const taskMetaInput = document.querySelector("#taskMetaInput");
   const taskDateInput = document.querySelector("#taskDateInput");
   const taskDateError = document.querySelector("#taskDateError");
+  const habitMoveConflict = document.querySelector("#habitMoveConflict");
+  const habitMoveMessage = document.querySelector("#habitMoveMessage");
+  const confirmHabitMove = document.querySelector("#confirmHabitMove");
   const taskStartInput = document.querySelector("#taskStartInput");
   const taskEndInput = document.querySelector("#taskEndInput");
   const taskChallengeInput = document.querySelector("#taskChallengeInput");
@@ -250,6 +255,19 @@
   taskChallengeInput.onchange = updateTaskChallengeNote;
   window.addEventListener("resize", cancelCalendarPress);
   window.addEventListener("scroll", cancelCalendarPress, { capture: true, passive: true });
+  document.addEventListener("click", (event) => {
+    if (!dateActions.matches(":popover-open") || dateActions.contains(event.target)) return;
+    if (event.detail && event.target.closest('[data-date][aria-expanded="true"]') &&
+      calendarEventIsTouch(event) && performance.now() < calendarTouchClickBlockedUntil) return;
+    dateActions.hidePopover();
+  }, true);
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !dateActions.matches(":popover-open")) return;
+    const anchor = calendarGrid.querySelector('[aria-expanded="true"]');
+    dateActions.hidePopover();
+    anchor?.focus({ preventScroll: true });
+    event.preventDefault();
+  });
   dateActions.addEventListener("toggle", () => {
     if (!dateActions.matches(":popover-open")) {
       const previous = calendarGrid.querySelector('[aria-expanded="true"]');
@@ -1447,6 +1465,7 @@
       dayNotes.blur();
       selectedKey = formatKey(nextToday);
       if (formatKey(calendarAnchor) === formatKey(today)) calendarAnchor = nextToday;
+      persistCalendarView();
     }
     today = nextToday;
     renderCalendar();
@@ -1757,6 +1776,7 @@
   function renderCalendar() {
     cancelCalendarPress();
     renderDateSelection();
+    calendarScaleInput.value = calendarScale;
     document.querySelectorAll("[data-calendar-scale]").forEach((button) => {
       button.setAttribute("aria-pressed", String(calendarScale === button.dataset.calendarScale));
     });
@@ -1887,6 +1907,29 @@
     return result;
   }
 
+  function readCalendarView() {
+    const dateFor = (key) => {
+      if (!isDateKey(key) || Number(key.slice(0, 4)) < 1000) return null;
+      const [year, month, day] = key.split("-").map(Number);
+      const date = new Date(year, month - 1, day);
+      return formatKey(date) === key ? date : null;
+    };
+    try {
+      const value = JSON.parse(localStorage.getItem(calendarViewKey));
+      const selected = dateFor(value?.selected);
+      if (selected) return { selected: value.selected, anchor: dateFor(value.anchor) || selected,
+        scale: calendarScales.includes(value.scale) ? value.scale : "month" };
+    } catch { /* View storage is optional. */ }
+    return { selected: formatKey(today), anchor: today, scale: "month" };
+  }
+
+  function persistCalendarView() {
+    if (dateSelection) return;
+    try {
+      localStorage.setItem(calendarViewKey, JSON.stringify({ selected: selectedKey, anchor: formatKey(calendarAnchor), scale: calendarScale }));
+    } catch { /* Navigation still works without view storage. */ }
+  }
+
   function setCalendarScale(scale) {
     if (!calendarScales.includes(scale) || calendarScale === scale) return;
     calendarScale = scale;
@@ -1894,6 +1937,7 @@
     if (!dateSelection && scale === "day" && formatKey(calendarAnchor) !== selectedKey) {
       openDay(formatKey(calendarAnchor), { render: false });
     }
+    persistCalendarView();
     renderCalendar();
     animateCalendar([{ opacity: 0.6, transform: "scale(.98)" }, { opacity: 1, transform: "scale(1)" }]);
   }
@@ -1916,6 +1960,7 @@
     if (calendarScale === "day" && !dateSelection) openDay(formatKey(next));
     else {
       calendarAnchor = next;
+      persistCalendarView();
       renderCalendar();
     }
     animateCalendar([{ transform: `translateX(${offset * 20}px)`, opacity: 0.65 },
@@ -2026,6 +2071,7 @@
     closeTaskEditor();
     selectedKey = key;
     calendarAnchor = dayForKey(key).date;
+    persistCalendarView();
     isEditingDay = false;
     if (render) renderCalendar();
   }
@@ -2542,7 +2588,11 @@
   function showOrganizerPage(page) {
     taskActions.hidePopover?.();
     dateActions.hidePopover?.();
-    if (page !== "calendar") dateSelection = null;
+    if (page !== "calendar" && dateSelection) {
+      calendarAnchor = dateSelection.calendarAnchor;
+      calendarScale = dateSelection.calendarScale;
+      dateSelection = null;
+    }
     if (page !== organizerPage) window.scrollTo(0, 0);
     if (taskModal.classList.contains("is-open")) closeTaskEditor();
     if (organizerPage === "settings" && page !== "settings") settings.close();
@@ -3119,6 +3169,7 @@
       }
       const id = crypto.randomUUID();
       state.restV2[id] = { id, start, end, updatedAt: new Date().toISOString() };
+      calendarScale = dateSelection.calendarScale;
       dateSelection = null;
       saveState(); openDay(start); renderStats();
       return;
@@ -3640,6 +3691,8 @@
     taskDateError.hidden = true;
     taskConflict.hidden = true;
     useSuggestedTime.onclick = null;
+    habitMoveConflict.hidden = true;
+    confirmHabitMove.onclick = null;
   }
 
   function updateTaskChallengeNote() {
@@ -3658,7 +3711,11 @@
     input.parentElement.classList.toggle("has-date", Boolean(date));
   }
 
-  function saveTaskFromEditor({ allowConflict = false } = {}) {
+  function saveTaskFromEditor({ allowConflict = false, approvedHabitMove = null } = {}) {
+    if (approvedHabitMove !== null) {
+      habitMoveConflict.hidden = true;
+      confirmHabitMove.onclick = null;
+    }
     const title = taskTitleInput.value.trim();
     if (!title) {
       taskTitleInput.focus();
@@ -3721,6 +3778,18 @@
         return;
       }
     }
+    const habitMove = moving && linkedHabitId ? planLinkedHabitMove(linkedHabitId, sourceKey, targetKey, existing, calendarId) : null;
+    if (habitMove?.error) {
+      taskDateError.textContent = habitMove.error;
+      taskDateError.hidden = false;
+      return;
+    }
+    if (habitMove?.message && habitMove.signature !== approvedHabitMove) {
+      habitMoveMessage.textContent = habitMove.message;
+      habitMoveConflict.hidden = false;
+      confirmHabitMove.onclick = () => saveTaskFromEditor({ allowConflict, approvedHabitMove: habitMove.signature });
+      return;
+    }
     const timestamp = new Date().toISOString();
     task.updatedAt = timestamp;
     if (moving && restFor(targetKey)) task.createdAt = timestamp;
@@ -3746,15 +3815,50 @@
         targetEntry.updatedAt = timestamp;
       }
       if (linkedHabitId) {
-        const mark = state.habitMarksV2[`${linkedHabitId}:${sourceKey}`];
-        setHabitValue(linkedHabitId, sourceKey, 0, { skipSchedule: Boolean(task.automaticHabit) });
-        if (mark) setHabitValue(linkedHabitId, targetKey, mark.value);
+        if (habitMove.done) {
+          const targetEntry = ensureEntry(targetKey, calendarId);
+          targetEntry.tasks[task.id] = true;
+          targetEntry.updatedAt = timestamp;
+        }
+        if (!habitMove.keepSource || task.automaticHabit) {
+          setHabitValue(linkedHabitId, sourceKey, habitMove.keepSource ? habitMove.source : 0,
+            { skipSchedule: Boolean(task.automaticHabit) });
+        }
+        if (!habitMove.keepTarget && habitMove.source > 0) setHabitValue(linkedHabitId, targetKey, habitMove.source);
       }
     }
     calendarStore(calendarId).updatedAt = timestamp;
     saveState();
     openDay(targetKey);
     renderStats();
+  }
+
+  function planLinkedHabitMove(id, sourceKey, targetKey, task, calendarId) {
+    const habit = allHabits().find((item) => item.id === id);
+    if (!habit) return { keepSource: true, keepTarget: true, source: 0 };
+    const sourceMark = state.habitMarksV2[`${id}:${sourceKey}`];
+    const targetMark = state.habitMarksV2[`${id}:${targetKey}`];
+    const source = habitValue(habit, sourceKey);
+    const sourceRule = organizer.habitRule(habit, sourceKey);
+    const targetRule = organizer.habitRule(habit, targetKey);
+    const done = source >= (sourceRule?.amount || 1);
+    const checkedTask = readEntryForCalendar(sourceKey, calendarId).tasks[task.id] === true;
+    const signature = JSON.stringify([sourceKey, targetKey, sourceMark, targetMark, sourceRule, targetRule, checkedTask]);
+    if (targetMark) {
+      const targetDone = targetMark.value >= (targetRule?.amount || 1);
+      if (done !== targetDone) return { error: "На этой дате уже есть результат привычки с другим статусом. Выбери другую дату." };
+      return { source, done, keepSource: true, keepTarget: true, signature,
+        message: "На новой дате уже есть отметка привычки. Перенести только задачу, оставив обе отметки без изменений?" };
+    }
+    if (source > 0 && ((sourceRule?.unit || "fact") !== (targetRule?.unit || "fact") ||
+      done !== (source >= (targetRule?.amount || 1)))) {
+      return { error: "На новой дате другая норма или единица измерения. Выбери дату, где результат сохранит свой смысл." };
+    }
+    if (sourceMark?.value > 0 && (!checkedTask || source !== (sourceRule?.amount || 1))) {
+      return { error: "На исходной дате есть отдельная запись привычки. Чтобы не переносить её вместе с задачей, выбери дату с уже записанным результатом того же статуса." };
+    }
+    return { source, done, signature, keepSource: false, keepTarget: false,
+      message: sourceMark?.value > 0 ? "Перенести задачу и её отметку привычки на новую дату? На исходной дате отметка будет снята." : "" };
   }
 
   function deleteTaskFromEditor() {
@@ -4841,7 +4945,7 @@
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("sw.js?v=2.0-dev.16").then((registration) => registration.update()).catch(() => {});
+      navigator.serviceWorker.register("sw.js?v=2.0-dev.17").then((registration) => registration.update()).catch(() => {});
     });
   }
 })();

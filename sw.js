@@ -1,4 +1,4 @@
-const cacheName = "crest-v2.0-dev.16";
+const cacheName = "crest-v2.0-dev.17";
 const vapidPublicKey = "BA1j44cNJV6QoirknYZOiFPQaLiygwxyVmRbaFCcIm3V5lFmTeM-S1SgctoZXNNR5makhB7ip44OcXjDXNMeRQc";
 const assets = [
   "./",
@@ -7,8 +7,8 @@ const assets = [
   "./vendor/supabase-2.110.3.js?v=30",
   "./supabase/functions/_shared/organizer.js?v=2.0-dev.8",
   "./settings.js?v=2.0-dev.13",
-  "./progress-sync.js?v=2",
-  "./script.js?v=2.0-dev.16",
+  "./progress-sync.js?v=3",
+  "./script.js?v=2.0-dev.17",
   "./assets/figma/challenge-switch.svg",
   "./assets/figma/analytics-rest.svg",
   "./assets/figma/close.svg",

@@ -150,6 +150,11 @@ export function executeAgentAction(original: Json, action: string, args: Json, n
     } else if (action === "task.move" && args.to !== args.date) {
       const target = plan(args.to);
       if (target.tasks.some((task: Json) => task.id === args.id)) throw conflict();
+      const linkedId = source.tasks[index].habitId;
+      const measurements = payload.habitMarksV2;
+      // The agent request cannot confirm which independent measurement to keep.
+      if (linkedId && (measurements?.[`${linkedId}:${args.to}`] ||
+          (measurements?.[`${linkedId}:${args.date}`]?.value ?? 0) > 0)) throw conflict();
       const task = source.tasks.splice(index, 1)[0];
       task.updatedAt = now;
       target.tasks.push(task);

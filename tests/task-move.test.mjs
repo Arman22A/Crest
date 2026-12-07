@@ -12,7 +12,7 @@ const clock = vm.runInNewContext(schedule + "({ validTime, taskScheduleTime, sch
 const range = script.slice(script.indexOf("  function validOrganizerRange("), script.indexOf("  function periodAnalysis("));
 const dateKey = script.slice(script.indexOf("  function isDateKey("), script.indexOf("  function validTime("));
 
-function fixture({ duplicate = false } = {}) {
+function fixture({ duplicate = false, rule, source = rule?.amount, target } = {}) {
   const task = { id: "original", title: "Test", type: "work", meta: "Description",
     startTime: "10:00", endTime: "11:00", habitId: "habit-1", challenge: true };
   const plans = {
@@ -33,7 +33,16 @@ function fixture({ duplicate = false } = {}) {
     storedAgendaRows: (key) => plans[key].tasks.map((task) => ({ task, calendarId: "tasks" })),
     restFor: () => null,
     effectiveDayForCalendar: ({ key }) => plans[key],
-    legacyHabitId: () => null,
+    legacyHabitId: () => rule ? task.habitId : null,
+    allHabits: () => [{ id: task.habitId }],
+    organizer: { habitRule: () => rule },
+    state: { habitMarksV2: Object.fromEntries([["2026-12-06", source], ["2026-11-30", target]]
+      .filter(([, value]) => value !== undefined).map(([date, value]) => [`${task.habitId}:${date}`, { value }])) },
+    habitValue: (habit, key) => context.state.habitMarksV2[`${habit.id}:${key}`]?.value || 0,
+    setHabitValue: (id, date, value, extra) => { context.state.habitMarksV2[`${id}:${date}`] = { value, ...extra }; },
+    habitMoveConflict: { hidden: true },
+    habitMoveMessage: {},
+    confirmHabitMove: {},
     taskTitleInput: { value: task.title },
     taskTypeInput: { value: task.type },
     taskMetaInput: { value: task.meta },
@@ -61,6 +70,29 @@ function fixture({ duplicate = false } = {}) {
   return { task, plans, entries, context, run: () => vm.runInNewContext(save + "saveTaskFromEditor();", context),
     saves: () => saves };
 }
+
+for (const [unit, amount, target] of [["minutes", 20, 45], ["count", 4, 9], ["fact", 1, 1]]) {
+  test(`linked move preserves both historical ${unit} results after explicit confirmation`, () => {
+    const { task, plans, entries, context, run, saves } = fixture({ rule: { unit, amount }, target });
+    const marks = JSON.stringify(context.state.habitMarksV2);
+    run();
+    assert.equal(saves(), 0);
+    assert.equal(context.habitMoveConflict.hidden, false);
+    context.confirmHabitMove.onclick();
+    assert.equal(saves(), 1);
+    assert.equal(JSON.stringify(context.state.habitMarksV2), marks);
+    assert.deepEqual(plans["2026-12-06"].tasks, []);
+    assert.equal(plans["2026-11-30"].tasks[0].habitId, task.habitId);
+    assert.equal(entries["2026-11-30"].tasks[task.id], true);
+  });
+}
+
+test("linked move cannot turn a recorded incomplete day into a completion", () => {
+  const { context, run, saves } = fixture({ rule: { unit: "minutes", amount: 20 }, target: 5 });
+  run();
+  assert.match(context.taskDateError.textContent, /другим статусом/);
+  assert.equal(saves(), 0);
+});
 
 test("moving a completed task into the past preserves its identity and both days' details", () => {
   const { task, plans, entries, context, run, saves } = fixture();

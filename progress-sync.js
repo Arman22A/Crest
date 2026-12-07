@@ -134,10 +134,22 @@
       if (value === undefined) continue;
       result.habitMarksV2 ||= {};
       const destination = `${id}:${date}`;
-      const updatedAt = (value === serverValue ? s?.updatedAt : l?.updatedAt) || b?.updatedAt;
-      put(result.habitMarksV2, destination, { ...result.habitMarksV2[destination], habitId: id, date, value, updatedAt });
       const sourceDate = before.date;
       const sourceKey = `${id}:${sourceDate}`;
+      const stayed = left.date === sourceDate ? server : right.date === sourceDate ? local : null;
+      const stationaryDestination = stayed?.habitMarksV2?.[destination];
+      // An existing destination measurement is data, not a task completion to replay.
+      if (stationaryDestination) {
+        put(result.habitMarksV2, destination, stationaryDestination);
+        const preservedSource = stayed.habitMarksV2?.[sourceKey];
+        const movedSource = (stayed === server ? local : server).habitMarksV2?.[sourceKey];
+        if (preservedSource) put(result.habitMarksV2, sourceKey, movedSource?.skipSchedule
+          ? { ...preservedSource, skipSchedule: true } : preservedSource);
+        continue;
+      }
+      if (result.habitMarksV2[destination]) continue;
+      const updatedAt = (value === serverValue ? s?.updatedAt : l?.updatedAt) || b?.updatedAt;
+      put(result.habitMarksV2, destination, { ...result.habitMarksV2[destination], habitId: id, date, value, updatedAt });
       const sourceReset = left.date === sourceDate ? local.habitMarksV2?.[sourceKey] : server.habitMarksV2?.[sourceKey];
       if (sourceReset?.value === 0 && !Object.values(result.calendarData || {}).some(
         (store) => store.dayPlans?.[sourceDate]?.tasks.some((task) => task.habitId === id))) {

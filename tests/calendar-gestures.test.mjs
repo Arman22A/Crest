@@ -5,6 +5,7 @@ import vm from "node:vm";
 
 const source = readFileSync(new URL("../script.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
+const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const gestures = source.slice(source.indexOf("  function calendarEventIsTouch("), source.indexOf("  function openDay("));
 const tapSource = source.slice(source.indexOf('      button.addEventListener("click", (event) => {\n        if (event.detail'),
   source.indexOf('      calendarGrid.appendChild(button);', source.indexOf('      button.addEventListener("click", (event) => {\n        if (event.detail')));
@@ -88,4 +89,10 @@ test("scroll, horizontal swipe, pinch and touch cancellation do not open a calen
 test("the selection keeps its square without hiding the independent progress ring", () => {
   assert.match(css, /\.day-cell:is\(\.is-selected, \.is-in-range, \.is-range-edge\) \.day-number\s*\{\s*border-radius: 4px/);
   assert.doesNotMatch(css, /\.day-progress-ring\s*\{[^}]*visibility:\s*hidden/);
+});
+
+test("date menu leaves browser light-dismiss off while a touch or right-button sequence is in progress", () => {
+  assert.match(html, /id="calendarDateActions" popover="manual"/);
+  assert.match(source, /dateActions\.contains\(event\.target\)/);
+  assert.match(source, /event\.key !== "Escape" \|\| !dateActions\.matches\(":popover-open"\)/);
 });

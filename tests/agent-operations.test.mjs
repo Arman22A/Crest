@@ -45,6 +45,16 @@ test("agent move preserves task identity and leaves the original payload untouch
   assert.equal(store.entries[from].notes, "Private");
 });
 
+test("agent cannot bypass the interactive review of a linked habit measurement", () => {
+  const data = fixture();
+  data.calendarData.tasks.dayPlans[from].tasks[0].habitId = "language";
+  data.habitMarksV2 = { [`language:${to}`]: { habitId: "language", date: to, value: 45, updatedAt: now } };
+  assert.throws(() => executeAgentAction(data, "task.move", { date: from, id: "original", to }, now),
+    (error) => error.code === "CONFLICT");
+  assert.equal(data.habitMarksV2[`language:${to}`].value, 45);
+  assert.equal(data.calendarData.tasks.dayPlans[from].tasks[0].id, "original");
+});
+
 test("agent and analytics share recurring habits and the five calculation areas", () => {
   const data = fixture();
   data.habitsV2 = { cold: { id: "cold", name: "Cold shower", versions: [
