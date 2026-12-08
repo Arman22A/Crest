@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { createContext, runInContext } from "node:vm";
 
 const config = {};
 const status = execFileSync("supabase", ["status", "-o", "env"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
@@ -161,3 +163,95 @@ const audit = await ownerRpc("crest_security_log");
 assert.equal(audit.status, 200);
 assert.ok(audit.data.every((item) => Object.keys(item).sort().join() === "action,created_at,device"));
 console.log("Isolated Auth, Edge sync, agent transports/approval/replay, audit, and backup round-trip passed.");
+
+// Use the browser's real SDK and its recovery storage adapter, with loopback-only transport.
+const mailpit = new URL(config.MAILPIT_URL || config.INBUCKET_URL || "http://127.0.0.1:54324");
+const loopback = candidate => candidate.protocol === "http:" && ["127.0.0.1", "localhost"].includes(candidate.hostname)
+  && !candidate.username && !candidate.password;
+assert.ok(loopback(mailpit), "isolated Mailpit required");
+const api = new URL(url);
+const redirect = new URL("http://127.0.0.1:3000/?recovery=1");
+async function localFetch(input, init) {
+  const target = new URL(input);
+  if (!loopback(target) || ![api.port, mailpit.port].includes(target.port)) throw new Error("Non-test endpoint");
+  return fetch(target, { ...init, redirect: "manual", signal: AbortSignal.timeout(10000) });
+}
+const bundle = readFileSync(new URL("../vendor/supabase-2.110.3.js", import.meta.url), "utf8");
+const clientSource = readFileSync(new URL("../script.js", import.meta.url), "utf8");
+const recoveryFactory = clientSource.slice(clientSource.indexOf("  function passwordRecoveryClient("),
+  clientSource.indexOf("  async function handleRecoveryReturn("));
+const disk = new Map();
+function openRecoveryClient() {
+  const context = createContext({ URL, URLSearchParams, Headers, TextEncoder, TextDecoder, Buffer, WebSocket,
+    setTimeout, clearTimeout, console, crypto, fetch: localFetch, supabaseUrl: url, cloudPublishableKey: publicKey,
+    localStorage: { getItem: key => disk.get(key) ?? null, setItem: (key, value) => disk.set(key, value),
+      removeItem: key => disk.delete(key) } });
+  runInContext(bundle, context);
+  return runInContext(`let recoveryClient; const recoveryStorageKey = "crest-recovery-auth-v2";
+    const window = { supabase }; ${recoveryFactory}; passwordRecoveryClient()`, context).auth;
+}
+
+async function requestTestRecovery() {
+  const address = `crest-recovery-${randomUUID()}@example.test`;
+  const oldPassword = randomUUID() + "Ab!";
+  const user = await request("/auth/v1/admin/users", {
+    key: admin, body: { email: address, password: oldPassword, email_confirm: true }
+  });
+  assert.ok(user.status < 300 && /^[0-9a-f-]{36}$/.test(user.data?.id || ""), "isolated recovery user created");
+  assert.equal((await openRecoveryClient().resetPasswordForEmail(address, { redirectTo: redirect.href })).error, null);
+  const search = new URL("/api/v1/search", mailpit);
+  search.searchParams.set("query", `to:${address}`);
+  search.searchParams.set("limit", "1");
+  let messageId;
+  for (let attempt = 0; attempt < 20 && !messageId; attempt++) {
+    const result = await localFetch(search);
+    if (result.ok) messageId = (await result.json()).messages?.[0]?.ID;
+    if (!messageId) await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  assert.ok(messageId, "test recovery email captured");
+  const mail = await (await localFetch(new URL("/api/v1/message/" + encodeURIComponent(messageId), mailpit))).json();
+  const link = (String(mail.Text || "") + "\n" + String(mail.HTML || "")).match(/https?:\/\/[^\s<>"']+\/auth\/v1\/verify\?[^\s<>"')]+/)?.[0];
+  assert.ok(link, "recovery link in captured message");
+  const verify = new URL(link.replaceAll("&amp;", "&"));
+  assert.ok(loopback(verify) && verify.port === api.port && verify.pathname === "/auth/v1/verify", "loopback recovery link");
+  return { address, oldPassword, id: user.data.id, verify };
+}
+
+async function recoveryDestination(link) {
+  const response = await localFetch(link);
+  assert.ok([302, 303].includes(response.status), "Auth redirects after processing link");
+  const destination = new URL(response.headers.get("location"));
+  assert.ok(loopback(destination) && destination.port === redirect.port, "recovery redirect stays local");
+  return destination;
+}
+
+const reset = await requestTestRecovery();
+const destination = await recoveryDestination(reset.verify);
+assert.equal(destination.searchParams.get("recovery"), "1");
+const code = destination.searchParams.get("code");
+assert.ok(code, "PKCE recovery code returned");
+const withSession = openRecoveryClient();
+const exchanged = await withSession.exchangeCodeForSession(code);
+assert.equal(exchanged.error, null);
+assert.equal(exchanged.data.redirectType, "recovery");
+assert.equal(exchanged.data.user.id, reset.id);
+assert.equal((await openRecoveryClient().getSession()).data.session, null, "recovery session is not persisted");
+assert.equal(disk.size, 0, "verifier is cleared and no tokens are written to shared storage");
+const newPassword = randomUUID() + "Ab!";
+assert.equal((await withSession.updateUser({ password: newPassword })).error, null);
+assert.equal((await withSession.signOut({ scope: "local" })).error, null);
+assert.equal((await request("/auth/v1/token?grant_type=password", {
+  body: { email: reset.address, password: reset.oldPassword }
+})).status, 400, "old password no longer accepted");
+assert.equal((await request("/auth/v1/token?grant_type=password", {
+  body: { email: reset.address, password: newPassword }
+})).status, 200, "new password works");
+assert.equal((await recoveryDestination(reset.verify)).searchParams.has("code"), false, "used email link cannot yield another code");
+assert.ok((await openRecoveryClient().exchangeCodeForSession(code)).error, "a used code cannot restore a session");
+
+const expired = await requestTestRecovery();
+execFileSync("psql", [db, "-v", "ON_ERROR_STOP=1", "-q", "-c",
+  `update auth.users set recovery_sent_at = now() - interval '2 days' where id = '${expired.id}';`],
+{ stdio: "ignore" });
+assert.equal((await recoveryDestination(expired.verify)).searchParams.has("code"), false, "expired email link cannot yield a code");
+console.log("Isolated Mailpit recovery passed: real SDK, PKCE exchange, new password, used and expired links.");
