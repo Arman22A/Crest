@@ -182,7 +182,7 @@ const recoveryFactory = clientSource.slice(clientSource.indexOf("  function pass
   clientSource.indexOf("  async function handleRecoveryReturn("));
 const disk = new Map();
 function openRecoveryClient() {
-  const context = createContext({ URL, URLSearchParams, Headers, TextEncoder, TextDecoder, Buffer, WebSocket,
+  const context = createContext({ URL, URLSearchParams, Headers, TextEncoder, TextDecoder, Buffer, WebSocket, btoa, atob,
     setTimeout, clearTimeout, console, crypto, fetch: localFetch, supabaseUrl: url, cloudPublishableKey: publicKey,
     localStorage: { getItem: key => disk.get(key) ?? null, setItem: (key, value) => disk.set(key, value),
       removeItem: key => disk.delete(key) } });
