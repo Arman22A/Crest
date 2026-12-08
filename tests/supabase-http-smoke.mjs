@@ -162,6 +162,37 @@ assert.ok(history.data.some((item) => item.id === backup.data && item.size_bytes
 const audit = await ownerRpc("crest_security_log");
 assert.equal(audit.status, 200);
 assert.ok(audit.data.every((item) => Object.keys(item).sort().join() === "action,created_at,device"));
+const restoreId = randomUUID();
+const beforeRestore = (await userApi({ action: "pull" })).data;
+const restoredHistory = { ...beforeRestore.payload, calendarData: {} };
+for (let index = 0; index < 1250; index++) {
+  const day = new Date(Date.UTC(2020, 0, index + 1)).toISOString().slice(0, 10);
+  const store = restoredHistory.calendarData.tasks ??= { dayPlans: {}, entries: {} };
+  store.dayPlans[day] = { tasks: Array.from({ length: 8 }, (_, j) => ({
+    id: `restore-${index}-${j}`, title: "Тест / QA task", type: "work", meta: "Заметка / Notes",
+    startTime: "23:00", endTime: "00:30", createdAt: "2020-01-01T10:00:00Z", updatedAt: "2020-01-01T10:00:00Z"
+  })) };
+}
+const restoreCommand = { action: "restore", operationId: restoreId, baseRevision: beforeRestore.revision, payload: restoredHistory };
+assert.equal((await userApi({ action: "restore_status", operationId: restoreId })).data.status, "unknown");
+const restoreWrite = await userApi(restoreCommand);
+assert.equal(restoreWrite.status, 200);
+assert.equal(restoreWrite.data.status, "applied");
+assert.equal(restoreWrite.data.revision, beforeRestore.revision + 1);
+const retry = await userApi(restoreCommand);
+assert.equal(retry.data.revision, restoreWrite.data.revision);
+assert.equal(retry.data.backup_id, restoreWrite.data.backup_id);
+const receipt = await userApi({ action: "restore_status", operationId: restoreId });
+assert.deepEqual(receipt.data.payload, restoredHistory);
+const safety = await ownerRpc("crest_read_backup", { p_id: receipt.data.backup_id });
+assert.deepEqual(safety.data, beforeRestore.payload);
+const laterRevision = await userApi({ action: "push", baseRevision: receipt.data.revision, payload: { ...restoredHistory, theme: "system" } });
+assert.equal(laterRevision.status, 200);
+const oldReceipt = await userApi({ action: "restore_status", operationId: restoreId });
+assert.equal(oldReceipt.data.applied_revision, receipt.data.applied_revision);
+assert.equal(oldReceipt.data.revision, laterRevision.data.revision);
+assert.equal(oldReceipt.data.payload.theme, "system");
+console.log("Restore round-trip: 10000 tasks, duplicate receipt, one safety backup, subsequent revision retained.");
 console.log("Isolated Auth, Edge sync, agent transports/approval/replay, audit, and backup round-trip passed.");
 
 // Use the browser's real SDK and its recovery storage adapter, with loopback-only transport.

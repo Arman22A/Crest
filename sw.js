@@ -1,18 +1,20 @@
-const cacheName = "crest-v2.0-dev.26";
+const cacheName = "crest-v2.0-dev.27";
 const vapidPublicKey = "BA1j44cNJV6QoirknYZOiFPQaLiygwxyVmRbaFCcIm3V5lFmTeM-S1SgctoZXNNR5makhB7ip44OcXjDXNMeRQc";
 const assets = [
   "./",
   "./index.html",
-  "./messages.js?v=2",
+  "./messages.js?v=3",
   "./account-protection.js?v=1",
   "./i18n.js?v=1",
   "./appearance-init.js?v=2",
   "./styles.css?v=2.0-dev.24",
   "./vendor/supabase-2.110.3.js?v=30",
   "./supabase/functions/_shared/organizer.js?v=2.0-dev.22",
-  "./settings.js?v=2.0-dev.26",
+  "./supabase/functions/_shared/progress-validation.browser.js?v=1",
+  "./backup-storage.js?v=1",
+  "./settings.js?v=2.0-dev.27",
   "./progress-sync.js?v=7",
-  "./script.js?v=2.0-dev.26",
+  "./script.js?v=2.0-dev.27",
   "./assets/figma/challenge-switch.svg",
   "./assets/figma/analytics-rest.svg",
   "./assets/figma/close.svg",

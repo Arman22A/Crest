@@ -6,6 +6,7 @@ import { validateProgressPayload } from "../supabase/functions/_shared/validatio
 import "../progress-sync.js";
 import "../messages.js";
 import "../i18n.js";
+import "../supabase/functions/_shared/progress-validation.browser.js";
 import "../supabase/functions/_shared/organizer.js";
 
 const source = readFileSync(new URL("../script.js", import.meta.url), "utf8");
@@ -38,6 +39,7 @@ function harness(disk, rpc, { preview = false } = {}) {
   const state = JSON.parse(sharedProgressText || "{}");
   let busy, status;
   const noop = () => {};
+  const backups = [];
   const context = {
     i18n: globalThis.CrestI18n, t: globalThis.CrestI18n.t, document: { documentElement: {}, querySelectorAll: () => [] },
     state, storageKey: userKey, bootstrapUserId: preview ? null : "test", localPreview: preview,
@@ -47,7 +49,9 @@ function harness(disk, rpc, { preview = false } = {}) {
     preferenceNotice: null, activeModal: null,
     isCloudBusy: false, isApplyingCloud: false, cloudSaveTimer: null, cloudPullTimer: null, notesCloudSaveTimer: null,
     plannedDays: [{ key: date, tasks: [task("starter")], focus: "starter", date: new Date(date + "T12:00:00Z") }],
-    localStorage: { setItem: (key, value) => disk.set(key, value), getItem: (key) => disk.get(key) ?? null },
+    localStorage: { setItem: (key, value) => disk.set(key, value), getItem: (key) => disk.get(key) ?? null,
+      removeItem: key => disk.delete(key) },
+    crypto: globalThis.crypto,
     getSyncSettings: () => ({ userId: "test" }), cloudRequest: rpc, buildReminderDays: () => ({}),
     setSyncBusy: (value) => { busy = value; }, setSyncStatus: (value) => { status = value; },
     setTimeout: () => 1, setInterval: () => 1, clearTimeout: noop, clearInterval: noop,
@@ -57,7 +61,11 @@ function harness(disk, rpc, { preview = false } = {}) {
     calendarById: (id) => state.calendars.find((item) => item.id === id) || state.calendars[0],
     validCalendarColor: (value) => /^#[0-9a-f]{6}$/i.test(value), validTime: (value) => /^\d\d:\d\d$/.test(value),
     detectedTimezone: () => "Europe/Moscow", validOrganizerRange: (start, end) => start <= end,
-    closeProfileModal: noop, showOrganizerPage: noop, clearLegacyCloudPassword: noop, window: { confirm: () => true },
+    closeProfileModal: noop, showOrganizerPage: noop, clearLegacyCloudPassword: noop,
+    window: { confirm: () => true, CrestProgressValidation: globalThis.CrestProgressValidation,
+      CrestBackupStorage: { save: async (_, id, backup) => backups.push({ id, ...backup }) },
+      CrestProgressDisk: { write: async (key, value) => (disk.set(key, value), value),
+        read: async (_, value) => JSON.parse(value || "{}") } },
     ...Object.fromEntries(["renderCalendarNavigation", "renderCalendar", "renderStats", "renderGoals",
       "renderCalendarSettings", "renderTaskTypeSettings", "renderProfilePhoto", "renderAccount",
       "renderReminderSettings", "applyTheme", "applyAccent"].map((key) => [key, noop]))
@@ -69,11 +77,11 @@ function harness(disk, rpc, { preview = false } = {}) {
     source.slice(source.indexOf("  async function restoreOrganizerBackup("), source.indexOf("  function exportOrganizerCsv(")),
     source.slice(asyncStart, source.indexOf("  async function cloudRequest(")),
     slice("readStoredState", "formatDate"),
-    "({ migrateState, pushCloudState, pullCloudState, saveState, restoreOrganizerBackup, organizerBackupPayload, organizerBackupEnvelope, exportProgressState, readSharedProgress, resolveSyncConflict, resolveRestSyncConflict, resolveReminderSyncConflict, readOrganizerBackups })"
+    "({ migrateState, pushCloudState, pullCloudState, saveState, restoreOrganizerBackup, reviewRestoreOperation, readRestoreOperation, organizerBackupPayload, organizerBackupEnvelope, exportProgressState, readSharedProgress, resolveSyncConflict, resolveRestSyncConflict, resolveReminderSyncConflict, readOrganizerBackups })"
   ].join("\n"), context);
   api.migrateState({ persist: preview });
   context.tabSnapshot = structuredClone(state);
-  return { ...api, state, status: () => status, busy: () => busy };
+  return { ...api, state, backups, status: () => status, busy: () => busy };
 }
 
 function rpcServer(payload, beforeCommit) {
@@ -103,6 +111,42 @@ function v1() {
     contentStudio: { name: "Archive", items: [], templates: [], platforms: [], pillars: [] }
   };
 }
+
+for (const outcome of ["committed", "unknown", "not-sent"]) test(`restore acknowledgement lost: ${outcome}`, async () => {
+  const old = harness(new Map([[userKey, JSON.stringify(v1())]]), null, { preview: true }).exportProgressState();
+  const latest = structuredClone(old);
+  latest.calendarData.tasks.dayPlans[date].tasks.push(task("current"));
+  const disk = new Map([[userKey, JSON.stringify({ ...latest, cloudRevision: 1, localSync: { confirmed: latest } })]]);
+  let receipt, requests = [], canCheck = outcome !== "unknown";
+  const rpc = async (action, _, body) => {
+    requests.push(action);
+    if (action === "restore") {
+      if (outcome !== "not-sent") receipt = { status: "applied", revision: 3, applied_revision: 2,
+        backup_id: 1, updated_at: checkpoint, payload: body.payload };
+      throw new Error("Lost response");
+    }
+    if (!canCheck) throw new Error("Offline");
+    if (action === "restore_cancel") return receipt || { status: "cancelled" };
+    if (action === "restore_status") return receipt || { status: "unknown" };
+    throw new Error("Ordinary sync must stay paused");
+  };
+  let app = harness(disk, rpc);
+  assert.equal(await app.restoreOrganizerBackup(old, "crest-kpi-v2"), outcome === "committed" ? true : "unknown");
+  assert.equal(app.backups.length, 1);
+  if (outcome !== "committed") {
+    const operationId = app.readRestoreOperation();
+    assert.ok(operationId);
+    app = harness(disk, rpc);
+    assert.equal(app.readRestoreOperation(), operationId);
+    assert.equal(await app.pullCloudState({ auto: true }), false);
+    assert.equal(await app.pushCloudState({ auto: true }), false);
+    assert.equal(requests.length, 2);
+    canCheck = true;
+    assert.equal(await app.reviewRestoreOperation(outcome === "not-sent"), outcome === "not-sent" ? "cancelled" : true);
+  }
+  assert.equal(app.readRestoreOperation(), null);
+  assert.equal(app.state.calendarData.tasks.dayPlans[date].tasks.some(item => item.id === "current"), outcome === "not-sent");
+});
 
 test("offline language change survives restart and reaches a second device with schedule intact", async () => {
   const firstDisk = new Map(), secondDisk = new Map();
@@ -167,7 +211,7 @@ test("KPI method metadata survives export, restore and reload without changing t
   assert.equal("kpiMethodVersion" in next.payload, false);
   assert.deepEqual(next.payload.calendarData, old.calendarData);
   assert.deepEqual(next.payload.habitMarksV2, old.habitMarksV2);
-  assert.equal(restarted.readOrganizerBackups()[0].kpiMethodVersion, "crest-kpi-v2");
+  assert.equal(app.backups[0].kpiMethodVersion, "crest-kpi-v2");
   assert.equal(await restarted.restoreOrganizerBackup(old), true);
   assert.equal(restarted.organizerBackupEnvelope().restoredFromKpiMethodVersion, "unknown");
 });

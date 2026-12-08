@@ -249,16 +249,17 @@
       if (route === "backups" || route === "restore") return renderBackups();
       if (route === "backup" && detail) return list([
         row(t("ui.restore_this_backup"), { icon: "history", action: "restoreBackup" }),
-        ...(detail.payload ? [row(t("ui.download_json"), { icon: "download", action: "downloadBackup" })] : []),
+        row(t("ui.download_json"), { icon: "download", action: "downloadBackup" }),
+        ...(detail.localId ? [row(t("ui.delete_backup"), { icon: "exit", action: "deleteLocalBackup", danger: true, trailing: "" })] : []),
         ...(detail.kind === "manual" && !detail.payload ? [row(t("ui.delete_backup"), { icon: "exit", action: "deleteBackup", danger: true, trailing: "" })] : [])
       ]);
       if (route === "export") return list([
         row("JSON", { icon: "download", subtitle: t("ui.full_copy_for_recovery"), action: "exportJson" }),
-        row("CSV", { icon: "download", subtitle: t("ui.analytics_data"), action: "exportCsv" }),
+        row("CSV", { icon: "download", subtitle: t("backup.csv.schedule"), action: "exportCsv" }),
         row("PDF", { icon: "download", subtitle: t("ui.analytics_report"), action: "exportPdf" })
       ]);
       if (route === "import") return `<form class="settings-form" data-form="import"><label>${t("ui.crest_backup_json")}
-        <input name="file" type="file" accept=".json,application/json" required></label><button class="primary-button">${t("ui.check_file")}</button></form>
+        <input name="file" type="file" accept=".json,application/json" required></label><button class="primary-button">${t("ui.check_file")}</button></form>${note(t("backup.import.limit"))}
         ${draftImport ? `<section class="settings-confirm"><h3>${t("ui.restore_data_from_this_file")}</h3>
           <p>${t("ui.backup_kpi_method_history_will_be_recalculated", { p0: esc(draftImport.kpiMethodVersion || t("ui.not_specified")), p1: esc(app.kpiMethodVersion) })}</p>
           <button class="primary-button" type="button" data-action="restoreImport">${t("ui.restore")}</button>${link(t("ui.cancel"), "cancelImport")}</section>` : ""}`;
@@ -367,6 +368,12 @@
     function renderData() {
       const body = () => row(t("ui.sync"), { subtitle: app.localPreview ? t("ui.data_is_on_this_device_only") : app.syncStatus(),
         action: app.account() ? "syncNow" : undefined, trailing: app.account() ? glyph("history") : "" })
+        + (app.pendingRestore() ? note(t("backup.restore.unknown")) + list([
+          row(t("backup.restore.check"), { icon: "history", action: "checkRestore" }),
+          row(t("backup.restore.cancel"), { icon: "exit", action: "cancelRestore", danger: true }),
+          ...(app.syncStatus() === t("backup.restore.pending_edits") ?
+            [row(t("backup.restore.load"), { icon: "history", action: "loadRestoredCloud" })] : [])
+        ]) : "")
         + (app.syncConflict()?.kind === "reminders" ? row(t("ui.resolve_reminder_conflict"), {
           subtitle: t("ui.both_versions_are_saved"), icon: "history", action: "resolveSyncConflict"
         }) : app.syncConflict()?.kind === "rest" ? row(t("ui.resolve_rest_conflict"), {
@@ -388,7 +395,9 @@
           row(t("ui.calendars_and_categories"), { icon: "data", action: "go:planner" })
         ]) + (confirmingBackup ? `<section class="settings-confirm" aria-labelledby="createBackupTitle"><h3 id="createBackupTitle">${t("ui.create_a_backup")}</h3>
           <p>${t("ui.the_schedule_habits_history_and_settings_will")}</p>
-          <button type="button" class="primary-button" data-action="createBackup">${t("ui.create")}</button>${link(t("ui.cancel"), "cancelBackup")}</section>` : "");
+          <button type="button" class="primary-button" data-action="createLocalBackup">${t("backup.local")}</button>
+          ${app.account() ? link(t("backup.cloud"), "createBackup") : ""}
+          ${link(t("ui.cancel"), "cancelBackup")}</section>` : "");
       if (!app.account() || prefs) return body();
       const region = asyncRegion(async () => {
         try { await loadPrefs(); return body(); }
@@ -406,11 +415,13 @@
           subtitle: [kindLabels[item.kind], item.size_bytes == null ? "" : bytes(item.size_bytes), item.payload ? t("ui.on_device") : ""].filter(Boolean).join(" · "),
           action: `backup:${index}` })))
         + note(backups.length ? t("ui.choose_a_backup_to_restore") : t("ui.no_backups_yet"));
-      const local = app.localBackups().map((item) => ({ ...item, created_at: item.at, kind: "manual", size_bytes: new Blob([JSON.stringify(item)]).size }));
-      if (!app.account()) { backups = local; return display(); }
       return asyncRegion(async () => {
+        const local = (await app.localBackups()).map((item) => ({ ...item, created_at: item.at,
+          kind: "manual", size_bytes: new Blob([JSON.stringify(item)]).size }));
+        const sort = items => items.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+        if (!app.account()) { backups = sort(local); return display(); }
         try {
-          backups = [...await app.rpc("crest_list_backups_with_size"), ...local].sort((a, b) => b.created_at.localeCompare(a.created_at));
+          backups = sort([...await app.rpc("crest_list_backups_with_size"), ...local]);
           return display();
         } catch { backups = local; return display() + note(t("ui.cloud_backups_are_unavailable")); }
       }, t("ui.could_not_load_backup_history"));
@@ -524,7 +535,7 @@
       if (action === "confirmBackup" || action === "cancelBackup") {
         confirmingBackup = action === "confirmBackup";
         change("data", { focus: false });
-        const target = root.querySelector(confirmingBackup ? '[data-action="createBackup"]' : '[data-action="confirmBackup"]');
+        const target = root.querySelector(confirmingBackup ? '[data-action="createLocalBackup"]' : '[data-action="confirmBackup"]');
         target?.focus();
         return;
       }
@@ -546,20 +557,41 @@
         await patchPrefs({ backup_frequency: arg });
         if (current()) change("data");
       } else if (action === "createBackup") {
-        if (app.account()) {
-          if (!await app.push() || !await app.rpc("crest_create_backup")) throw new Error();
-        } else if (!app.makeLocalBackup()) throw new Error();
+        if (!app.account() || !await app.push() || !await app.rpc("crest_create_backup")) throw new Error();
         if (current()) { confirmingBackup = false; change("data", { focus: false, message: t("ui.backup_created") }); }
+      } else if (action === "createLocalBackup") {
+        let saved = false;
+        try { saved = await app.makeLocalBackup(); } catch {}
+        if (!current()) return;
+        if (!saved) { status(t("backup.local.full"), true); return; }
+        confirmingBackup = false;
+        change("data", { focus: false, message: t("backup.local.saved") });
+      } else if (action === "checkRestore" || action === "cancelRestore" || action === "loadRestoredCloud") {
+        if (action === "cancelRestore" && !confirm(t("backup.restore.cancel.confirm"))) return;
+        if (action === "loadRestoredCloud" && !confirm(t("backup.restore.load.confirm"))) return;
+        await app.reviewRestore(action === "cancelRestore", action === "loadRestoredCloud");
+        if (current()) change("data", { focus: false, message: app.syncStatus() });
       } else if (action === "restoreBackup" || action === "restoreImport") {
         const item = action === "restoreImport" ? draftImport : detail;
         const payload = item.payload || await app.rpc("crest_read_backup", { p_id: item.id });
-        if (current()) await app.restore(payload, item.kpiMethodVersion);
+        if (current()) {
+          const result = await app.restore(payload, item.kpiMethodVersion);
+          if (current() && result) change("data", { focus: false, message: app.syncStatus() });
+        }
+      } else if (action === "deleteLocalBackup") {
+        if (!confirm(t("ui.delete_this_manual_backup"))) return;
+        await app.removeLocalBackup(detail.localId);
+        if (current()) change("backups");
       } else if (action === "deleteBackup") {
         if (!confirm(t("ui.delete_this_manual_backup"))) return;
         if (!await app.rpc("crest_delete_manual_backup", { p_id: detail.id })) throw new Error();
         if (current()) change("backups");
       } else if (action === "exportJson" || action === "downloadBackup") {
-        const { format, at, payload, kpiMethodVersion, restoredFromKpiMethodVersion, restConflict } = action === "downloadBackup" ? detail : app.backupEnvelope();
+        const selected = action === "downloadBackup" ? detail : app.backupEnvelope();
+        const { format = "crest-progress-v2", at = selected.created_at, kpiMethodVersion, restoredFromKpiMethodVersion, restConflict } = selected;
+        const payload = selected.payload || await app.rpc("crest_read_backup", { p_id: selected.id });
+        if (!current()) return;
+        if (!app.validBackup(payload)) { status(t("backup.export.limit"), true); return; }
         app.download(`crest-${at.slice(0, 10)}.json`, JSON.stringify({ format, at, payload, kpiMethodVersion, restoredFromKpiMethodVersion, restConflict }), "application/json");
       } else if (action === "exportCsv") app.exportCsv();
       else if (action === "exportPdf") app.printAnalytics();
@@ -622,9 +654,9 @@
         } else if (kind === "import") {
           const file = raw.get("file");
           try {
-            if (!file || file.size > 2_000_000) throw new Error();
+            if (!file || file.size > app.backupImportBytes) throw new Error();
             const parsed = JSON.parse(await file.text());
-            if (parsed.format !== "crest-progress-v2" || !app.validBackup(parsed.payload)) throw new Error();
+            if (!["crest-progress-v1", "crest-progress-v2"].includes(parsed.format) || !app.validBackup(parsed.payload)) throw new Error();
             const version = parsed.kpiMethodVersion;
             if (current()) {
               draftImport = { payload: parsed.payload,
@@ -632,7 +664,11 @@
               change("import", { focus: false });
             }
           } catch {
-            if (current()) status(t("ui.this_is_not_a_compatible_crest_backup"), true);
+            if (current()) {
+              draftImport = null;
+              change("import", { focus: false });
+              status(t("ui.this_is_not_a_compatible_crest_backup"), true);
+            }
           }
         } else {
           const mode = raw.get("mode");

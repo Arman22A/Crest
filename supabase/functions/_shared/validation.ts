@@ -1,8 +1,8 @@
 export const LIMITS = Object.freeze({
-  requestBytes: 1_200_000,
-  payloadBytes: 1_048_576,
+  requestBytes: 3_416_064,
+  payloadBytes: 3_145_728,
   jsonDepth: 12,
-  jsonNodes: 25_000,
+  jsonNodes: 200_000,
   calendars: 20,
   taskTypes: 50,
   dayRecords: 5_000,
@@ -22,7 +22,7 @@ export const LIMITS = Object.freeze({
   remindersPerDay: 100
 });
 
-const USER_ACTIONS = new Set(["pull", "push", "subscribe", "unsubscribe", "test_notification"]);
+const USER_ACTIONS = new Set(["pull", "push", "restore", "restore_status", "restore_cancel", "subscribe", "unsubscribe", "test_notification"]);
 const TOP_LEVEL_FIELDS = new Set([
   "activeCalendarId", "activeCalendarUpdatedAt", "activeWorkspace", "calendarData",
   "calendars", "calendarsUpdatedAt", "contentStudio", "contentStudioUpdatedAt",
@@ -100,6 +100,19 @@ export function validateUserAction(body: Record<string, unknown>) {
     const reminderDays = body.reminderDays === undefined ? undefined : validateReminderDays(body.reminderDays);
     return { action, baseRevision, payload, reminderDays } as const;
   }
+  if (action === "restore" || action === "restore_status" || action === "restore_cancel") {
+    const operationId = expectString(body.operationId, "operationId", 36);
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(operationId)) {
+      throw invalid("invalid restore operation ID");
+    }
+    if (action === "restore") {
+      expectOnlyKeys(body, ["action", "operationId", "baseRevision", "payload"], "restore request");
+      const baseRevision = expectInteger(body.baseRevision, "baseRevision", 1, Number.MAX_SAFE_INTEGER);
+      return { action, operationId, baseRevision, payload: validateProgressPayload(body.payload) } as const;
+    }
+    expectOnlyKeys(body, ["action", "operationId"], "restore status request");
+    return { action, operationId } as const;
+  }
   if (action === "subscribe") {
     expectOnlyKeys(
       body,
@@ -136,10 +149,10 @@ export function validateCronAction(body: Record<string, unknown>) {
 
 export function validateProgressPayload(value: unknown) {
   const payload = expectObject(value, "payload");
+  validateJsonComplexity(payload);
   if (encoder.encode(JSON.stringify(payload)).byteLength > LIMITS.payloadBytes) {
     throw new HttpError(413, "PAYLOAD_TOO_LARGE", "Progress payload is too large");
   }
-  validateJsonComplexity(payload);
   for (const key of Object.keys(payload)) {
     if (!TOP_LEVEL_FIELDS.has(key) && !DATE_KEY.test(key)) {
       throw invalid(`payload contains an unsupported field: ${key}`);
@@ -173,11 +186,25 @@ export function validateProgressPayload(value: unknown) {
   validateDayPlans(payload.dayPlans, "dayPlans", counters);
   validateCalendarData(payload.calendarData, counters);
   for (const [key, entry] of Object.entries(payload)) {
-    if (DATE_KEY.test(key)) validateEntry(entry, `payload.${key}`);
+    if (DATE_KEY.test(key)) {
+      validateDateKey(key, "legacy entry date");
+      counters.dayRecords += 1;
+      validateEntry(entry, `payload.${key}`);
+    }
   }
   if (counters.dayRecords > LIMITS.dayRecords) throw invalid("too many day records");
   if (counters.tasks > LIMITS.totalTasks) throw invalid("too many tasks");
-  if (payload.lockedDays !== undefined) expectObject(payload.lockedDays, "lockedDays");
+  if (payload.lockedDays !== undefined) {
+    const locked = expectObject(payload.lockedDays, "lockedDays");
+    for (const [key, snapshot] of Object.entries(locked)) {
+      validateDateKey(key, "legacy snapshot date");
+      const day = expectObject(snapshot, "legacy snapshot");
+      expectOnlyKeys(day, ["focus", "tasks", "lockedAt", "entry"], "legacy snapshot");
+      validateDayPlans({ [key]: { focus: day.focus, tasks: day.tasks ?? [], updatedAt: day.lockedAt } }, "lockedDays", counters);
+      if (day.entry !== undefined) validateEntry(day.entry, "legacy snapshot entry");
+    }
+    if (counters.dayRecords > LIMITS.dayRecords || counters.tasks > LIMITS.totalTasks) throw invalid("too many legacy records");
+  }
   validateContentStudio(payload.contentStudio);
   validateOrganizer(payload);
   return payload;
@@ -503,7 +530,12 @@ function validateJsonComplexity(root: unknown) {
     if (nodes > LIMITS.jsonNodes) throw invalid("payload contains too many values");
     if (depth > LIMITS.jsonDepth) throw invalid("payload is nested too deeply");
     if (Array.isArray(value)) value.forEach((entry) => visit(entry, depth + 1));
-    else if (isPlainObject(value)) Object.values(value).forEach((entry) => visit(entry, depth + 1));
+    else if (isPlainObject(value)) for (const [key, entry] of Object.entries(value)) {
+      if (/^(?:__proto__|constructor|prototype|password|access_token|refresh_token|syncCode|apiKey|notificationEndpoint|localSync)$/i.test(key)) {
+        throw invalid("payload contains a prohibited field");
+      }
+      visit(entry, depth + 1);
+    }
   };
   visit(root, 0);
 }

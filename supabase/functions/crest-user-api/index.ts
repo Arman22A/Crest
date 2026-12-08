@@ -9,7 +9,7 @@ import {
   validateUserAction
 } from "../_shared/validation.ts";
 
-const RATE_LIMITED_ACTIONS = new Set(["pull", "push", "subscribe", "unsubscribe", "test_notification"]);
+const RATE_LIMITED_ACTIONS = new Set(["pull", "push", "restore", "restore_status", "restore_cancel", "subscribe", "unsubscribe", "test_notification"]);
 
 export default {
   async fetch(request: Request) {
@@ -28,9 +28,22 @@ export default {
       const body = await readJsonRequest(request);
       const input = validateUserAction(body);
       if (!RATE_LIMITED_ACTIONS.has(input.action)) throw new HttpError(400, "UNKNOWN_ACTION", "Unknown action");
-      await consumeRateLimit(context.supabase, input.action);
+      await consumeRateLimit(context.supabase, input.action === "restore_status" ? "pull"
+        : input.action === "restore" || input.action === "restore_cancel" ? "future_expensive" : input.action);
 
       if (input.action === "pull") return await pullProgress(context.supabase, cors.headers);
+      if (input.action === "restore" || input.action === "restore_status" || input.action === "restore_cancel") {
+        const sessionId = context.jwtClaims?.session_id;
+        if (typeof sessionId !== "string") throw new HttpError(401, "AUTH_REQUIRED", "Session required");
+        const { data, error } = await context.supabaseAdmin.rpc("crest_restore_progress", {
+          p_user_id: context.userClaims.id, p_session_id: sessionId, p_operation_id: input.operationId,
+          p_action: input.action, p_base_revision: input.action === "restore" ? input.baseRevision : null,
+          p_payload: input.action === "restore" ? input.payload : null
+        }).single();
+        if (error?.code === "42501") throw new HttpError(403, "ACCESS_DENIED", "Session not authorized");
+        if (error || !data) throw databaseError();
+        return jsonResponse(data, 200, cors.headers);
+      }
       if (input.action === "push") return await pushProgress(context.supabase, context.supabaseAdmin,
         context.userClaims.id, context.jwtClaims?.session_id, input, cors.headers);
       if (input.action === "subscribe") return await subscribe(context.supabase, context.userClaims.id, input, cors.headers);
