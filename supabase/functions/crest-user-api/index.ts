@@ -41,6 +41,10 @@ export default {
           p_payload: input.action === "restore" ? input.payload : null
         }).single();
         if (error?.code === "42501") throw new HttpError(403, "ACCESS_DENIED", "Session not authorized");
+        if (error?.code === "23514" && error.message.includes("progress_sync_payload_size_check")) {
+          throw new HttpError(413, "PAYLOAD_TOO_LARGE", "Restore payload exceeds the database size limit");
+        }
+        if (error) console.error("crest restore database failure", { code: error.code });
         if (error || !data) throw databaseError();
         return jsonResponse(data, 200, cors.headers);
       }

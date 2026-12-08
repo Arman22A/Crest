@@ -176,7 +176,7 @@ for (let index = 0; index < 1250; index++) {
 const restoreCommand = { action: "restore", operationId: restoreId, baseRevision: beforeRestore.revision, payload: restoredHistory };
 assert.equal((await userApi({ action: "restore_status", operationId: restoreId })).data.status, "unknown");
 const restoreWrite = await userApi(restoreCommand);
-assert.equal(restoreWrite.status, 200);
+assert.equal(restoreWrite.status, 200, `Restore HTTP error code: ${restoreWrite.data?.code || "not available"}`);
 assert.equal(restoreWrite.data.status, "applied");
 assert.equal(restoreWrite.data.revision, beforeRestore.revision + 1);
 const retry = await userApi(restoreCommand);

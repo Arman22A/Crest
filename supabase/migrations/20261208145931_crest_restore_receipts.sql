@@ -1,3 +1,8 @@
+-- JSONB text adds separators and whitespace compared with the compact 3 MiB Edge input.
+alter table public.progress_sync drop constraint progress_sync_payload_size_check;
+alter table public.progress_sync add constraint progress_sync_payload_size_check
+  check (octet_length(payload::text) <= 4194304);
+
 create table private.crest_restore_receipts (
   user_id uuid not null references auth.users(id) on delete cascade,
   operation_id uuid not null,
