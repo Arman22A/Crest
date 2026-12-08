@@ -65,7 +65,9 @@ async function open(browser,width,record,{hold=null,workers=false,dark=false}={}
 }
 
 function contrast() {
-  const rgb=color=>color.match(/[\d.]+/g).slice(0,3).map(Number);
+  const rgb=color=>color.startsWith("color(srgb ")
+    ? color.slice(11).match(/[\d.]+/g).slice(0,3).map(x=>Number(x)*255)
+    : color.match(/[\d.]+/g).slice(0,3).map(Number);
   const l=color=>rgb(color).map(x=>x/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4)
     .reduce((n,v,i)=>n+v*[.2126,.7152,.0722][i],0);
   const ratio=(a,b)=>{const x=l(a),y=l(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
@@ -74,7 +76,9 @@ function contrast() {
   const r=getComputedStyle(radio).boxShadow.match(/rgba?\([^)]+\)/)[0];
   const space=getComputedStyle(document.querySelector("#settingsSpace")).backgroundColor;
   const panel=space==="rgba(0, 0, 0, 0)"?"rgb(255, 255, 255)":space;
-  return [ratio(getComputedStyle(sw,"::before").backgroundColor,getComputedStyle(sw).backgroundColor),ratio(r,panel)];
+  const submit=getComputedStyle(document.querySelector(".auth-submit"));
+  return [ratio(getComputedStyle(sw,"::before").backgroundColor,getComputedStyle(sw).backgroundColor),
+    ratio(r,panel),ratio(submit.color,submit.backgroundColor)];
 }
 
 async function ui(browser,width,shot) {
@@ -123,7 +127,7 @@ async function ui(browser,width,shot) {
       for (const accent of accents) {
         await action("accent:"+accent);
         const ratios=await p.evaluate(contrast);
-        assert.ok(ratios.every(x=>x>=3), [theme,accent,...ratios].join(" "));
+        assert.ok(ratios.slice(0,2).every(x=>x>=3) && ratios[2]>=4.5, [theme,accent,...ratios].join(" "));
         console.log("contrast",width,theme,accent,ratios.map(x=>x.toFixed(2)).join(" / "));
         if(accent==="gold") await shot(p,`appearance-${width}-${theme}`);
       }

@@ -3189,6 +3189,15 @@ html[data-accent="gold"] #settingsSpace .settings-switch:checked::before { backg
   color: color-mix(in srgb, var(--accent) 54%, var(--ink));
 }
 #settingsSpace :is(input:not([type="checkbox"]), select) { border-color: var(--muted); }
+html[data-accent="gold"] :is(.auth-submit, #settingsSpace .primary-button) { color: #101012; }
+html:is([data-accent="pink"], [data-accent="sky"]) :is(.auth-submit, #settingsSpace .primary-button) {
+  color: #fff; background: color-mix(in srgb, var(--accent) 84%, #101012);
+}
+html[data-theme="dark"][data-accent="blue"] :is(.auth-submit, #settingsSpace .primary-button) { color: #101012; }
+.app-shell .organizer-nav button[aria-current="page"],
+.app-shell .organizer-nav #openRailSettings[aria-current="page"] .crest-nav-icon {
+  color: color-mix(in srgb, var(--accent) 54%, var(--ink));
+}
 #settingsSpace .reminder-actions { flex-wrap: wrap; }
 .settings-managed-panel + .settings-managed-panel { margin-top: 24px; }
 .preference-notice:not([hidden]) {
