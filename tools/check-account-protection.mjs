@@ -109,6 +109,8 @@ for (const [engine, driver] of [["chromium", chromium], ["webkit", webkit]]) {
         fixture.client = {
           rpc: async (method, args) => {
             if (method === "crest_security_log_page") {
+              if (fixture.logState === "error") return { error: { code: "TEMPORARY" } };
+              if (fixture.logState === "empty") return { data: [] };
               const rows = Array.from({length: 120}, (_, i) => ({ id: String(120-i),
                 action: "login", created_at: "2026-12-07T20:00:00Z", device: "QA station " + (120-i) }));
               return { data: rows.filter(row => !args?.p_before_id || Number(row.id) < Number(args.p_before_id)).slice(0,51) };
@@ -182,6 +184,18 @@ for (const [engine, driver] of [["chromium", chromium], ["webkit", webkit]]) {
       await shot("signed-out-after");
       await b.close();
       await login();
+      await q('[data-organizer-page="habits"]').click();
+      await q("#habitsSpace button.habit-info, #habitSpace button.habit-info").first().click();
+      await q("#organizerDialog").waitFor();
+      await p.evaluate(key => {
+        localStorage.setItem(key + ":lock-v2", "1");
+        crestFixture.visibility("hidden");
+      }, key);
+      await p.clock.fastForward(60000);
+      await p.evaluate(() => crestFixture.visibility("visible"));
+      await closed();
+      assert.equal(await q("#organizerDialog").evaluate(n => n.open || n.childElementCount > 0), false);
+      await login();
       for (const mins of [0, 1, 5, 15, 30, -1]) {
         await p.evaluate(({key,mins}) => localStorage.setItem(key + ":lock-v2", mins), {key,mins});
         await search();
@@ -240,13 +254,25 @@ for (const [engine, driver] of [["chromium", chromium], ["webkit", webkit]]) {
       assert.equal(await logRows.first().innerText().then(x=>x.includes("120")),true);
       assert.match(await q("#settingsSpace .settings-note").first().textContent(), /Asia\/Tokyo/);
       await shot("security-log");
+      for (const [status, message] of [["empty", /No records|Записей пока нет|Пока нет записей/i],
+        ["error", /load.*log|загрузить журнал/i]]) {
+        await action("go:security");
+        await p.evaluate(status => { crestFixture.logState = status; }, status);
+        await action("go:securityLog");
+        await q("#settingsSpace .settings-note").filter({hasText:message}).waitFor();
+        await shot("security-log-" + status);
+      }
 
       failure = "offline";
-      await p.evaluate(() => window.dispatchEvent(new Event("online")));
-      await p.clock.fastForward(21000);
+      const failedNetwork = p.waitForEvent("requestfailed", {predicate: r => r.url().endsWith("/fixture-sync")});
+      await p.clock.fastForward(22000);
+      await failedNetwork;
       await app();
       failure = "revoked";
-      await p.evaluate(() => window.dispatchEvent(new Event("online")));
+      for (let i=0; i<3 && await q("#appRoot").isVisible(); i++) {
+        await p.clock.fastForward(21000);
+        if (await q("#appRoot").isVisible()) await p.waitForTimeout(100);
+      }
       await closed();
       await q("#authStatus").filter({hasText:/session has ended|сеанс завершён/i}).waitFor();
       await p.evaluate(() => crestFixture.send("TOKEN_REFRESHED", { access_token: "fixture", user: { id: "audit" } }));
