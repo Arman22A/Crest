@@ -49,7 +49,8 @@ async function open(browser, width, height, theme) {
           agentUrl: "https://crest-audit.invalid/functions/v1/crest-agent-api",
           rpc: async (name, args) => {
             if (name === "crest_update_settings") Object.assign(records.crest_read_settings, args.p_patch);
-            return structuredClone(records[name === "crest_update_settings" ? "crest_read_settings" : name] ?? null);
+            return structuredClone(records[name === "crest_update_settings" ? "crest_read_settings" :
+              name === "crest_security_log_page" ? "crest_security_log" : name] ?? null);
           }
         });
       }
@@ -146,7 +147,7 @@ async function captureScreens(browser, width, height, theme) {
   }
   await act("go:home");
   const screens = {
-    security: '[data-setting="passkey"]:checked', devices: '[data-action="device:2"]',
+    security: '[data-action="go:passkeys"]', devices: '[data-action="device:2"]',
     data: '[data-setting="backup"]:checked', integrations: '[data-action="go:agents"]'
   };
   for (const [screen, ready] of Object.entries(screens)) {

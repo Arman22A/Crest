@@ -35,7 +35,7 @@
     home: [t("ui.settings")], appearance: [t("ui.appearance"), "home"], security: [t("ui.security"), "home"],
     language: [t("settings.language"), "appearance"],
     reminders: [t("ui.reminders"), "home"], planner: [t("ui.calendars_and_categories"), "data"], account: [t("ui.account"), "security"],
-    password: [t("ui.change_password"), "security"], passkeys: [t("ui.biometrics"), "security"],
+    password: [t("ui.change_password"), "security"], passkeys: [t("auth.passkey.title"), "security"],
     lock: [t("ui.auto_lock"), "security"], securityLog: [t("ui.security_log"), "security"],
     devices: [t("ui.devices"), "home"], device: [t("ui.device"), "devices"],
     data: [t("ui.data"), "home"], frequency: [t("ui.frequency"), "data"], backups: [t("ui.backup_history"), "data"],
@@ -65,15 +65,15 @@
     "connection.update": t("ui.agent_permissions_changed")
   };
   const auditLabels = {
-    login: t("ui.signed_in"), logout: t("ui.signed_out"), user_updated_password: t("ui.password_changed"),
+    login: t("security.log.login"), logout: t("ui.signed_out"), user_updated_password: t("ui.password_changed"),
     user_recovery_requested: t("ui.password_recovery_requested"), passkey_login: t("ui.sign_in_with_a_passkey"),
     passkey_registered: t("ui.passkey_added_433"), passkey_deleted: t("ui.passkey_removed")
   };
   return { pages, accents, colors, locks, frequencies, kindLabels, modeLabels, scopes, operations, auditLabels };
   }
   const glyph = (name) => icons[name] ? `<svg class="settings-icon" aria-hidden="true" viewBox="0 0 24 24">${icons[name]}</svg>` : "";
-  const date = (value) => i18n.date(new Date(value), { dateStyle: "long" });
-  const time = (value) => i18n.date(new Date(value), { hour: "2-digit", minute: "2-digit" });
+  const date = (value, timeZone) => i18n.date(new Date(value), { dateStyle: "long", timeZone });
+  const time = (value, timeZone) => i18n.date(new Date(value), { hour: "2-digit", minute: "2-digit", timeZone });
   const bytes = (value) => value < 1024 ? t("ui.b", { p0: value }) : value < 1048576
     ? t("ui.kb", { p0: i18n.number(value / 1024, { maximumFractionDigits: 1 }) })
     : t("ui.mb", { p0: i18n.number(value / 1048576, { maximumFractionDigits: 1 }) });
@@ -99,6 +99,7 @@
     let draftImport = null;
     let ephemeralKey = "";
     let confirmingBackup = false;
+    let logEntries = [], logMore = false, credentialCount = 0;
     let afterDraw;
 
     function row(title, { icon, subtitle, statusText, positiveStatus, action, trailing, danger, disabled, pressed } = {}) {
@@ -157,6 +158,7 @@
       route = next;
       root.dataset.settingsPage = route;
       const [title, parent] = pages[route];
+      if (route === "securityLog" && focus) { logEntries = []; logMore = false; }
       renderId += 1;
       afterDraw = null;
       const body = render();
@@ -195,22 +197,13 @@
         choice(t("settings.language." + id), "language:" + id, i18n.normalize(app.state.uiLanguage) === id)));
       if (["reminders", "planner", "account"].includes(route)) return "";
       if (route === "security") {
-        const base = (passkeys) => list([
+        return list([
           row(t("ui.change_password"), { icon: "key", subtitle: t("ui.manage_your_account_password"), action: "go:password" }),
-          passkeys === null ? row(t("ui.biometrics"), { icon: "scan", subtitle: app.localPreview ? t("ui.sign_in_with_a_passkey") : t("ui.passkeys"), action: "go:passkeys" })
-            : toggle(t("ui.biometrics"), t("ui.sign_in_with_a_passkey"), "passkey", passkeys.length > 0, "scan", !app.passkeySupported()),
+          row(t("auth.passkey.title"), { icon: "key", subtitle: t("auth.passkey.details"), action: "go:passkeys" }),
           row(t("ui.auto_lock"), { icon: "lock", subtitle: locks.find(([id]) => id === app.lockValue())?.[1] || locks[0][1], action: "go:lock" }),
           row(t("ui.security_log"), { icon: "shield", subtitle: t("ui.sign_in_and_change_history"), action: "go:securityLog" }),
           row(t("ui.account"), { icon: "devices", subtitle: t("ui.name_and_data_on_this_device"), action: "go:account" })
         ]);
-        if (!app.account() || !app.authClient?.auth?.passkey) return base(null);
-        const region = asyncRegion(async () => {
-          try { return base(await getPasskeys()); }
-          catch { return base(null) + note(t("ui.could_not_load_passkeys")); }
-        }, t("ui.could_not_load_passkeys"));
-        const load = afterDraw;
-        afterDraw = () => { root.querySelector("[data-settings-region]").innerHTML = base(null); void load(); };
-        return region;
       }
       if (route === "password") return `<form class="settings-form" data-form="password">
         ${passwordInput("current", t("ui.current_password"), t("ui.enter_password"), "current-password")}
@@ -221,8 +214,10 @@
         if (!app.account()) return unavailable();
         return asyncRegion(async () => {
           const passkeys = await getPasskeys();
-          return list(passkeys.map((item) => row(item.friendly_name || t("ui.passkey"), { icon: "key",
+          credentialCount = passkeys.length;
+          return (passkeys.length ? list(passkeys.map((item) => row(item.friendly_name || t("ui.passkey"), { icon: "key",
             subtitle: date(item.created_at), action: `removePasskey:${item.id}`, trailing: t("ui.delete"), danger: true })))
+            : note(t("auth.passkey.empty")))
             + (app.passkeySupported() ? link(t("ui.add_passkey"), "registerPasskey") : note(t("ui.passkeys_cannot_be_created_on_this_device")));
         }, t("ui.passkeys_are_unavailable_on_this_server"));
       }
@@ -230,9 +225,13 @@
         + note(t("ui.unlock_with_biometrics_or_your_password"));
       if (route === "securityLog") {
         if (!app.account()) return unavailable();
-        return asyncRegion(async () => grouped(await app.rpc("crest_security_log"), (entry) => row(
-          auditLabels[entry.action] || t("ui.security_change"), { icon: entry.action.includes("password") ? "key" : "shield",
-            subtitle: [entry.device, time(entry.created_at)].filter(Boolean).join(" · ") })), t("ui.could_not_load_the_security_log"));
+        return logEntries.length ? securityLogBody() : asyncRegion(async () => {
+          const id = renderId;
+          const page = await app.rpc("crest_security_log_page");
+          if (id !== renderId) return "";
+          appendLogPage(page);
+          return securityLogBody();
+        }, t("ui.could_not_load_the_security_log"));
       }
       if (route === "devices") return renderDevices();
       if (route === "device") {
@@ -311,11 +310,26 @@
       return data;
     }
 
-    function grouped(items, makeRow) {
+    function appendLogPage(page) {
+      if (!Array.isArray(page)) throw new Error();
+      logMore = page.length > 50;
+      logEntries.push(...page.slice(0, 50));
+    }
+
+    function securityLogBody() {
+      let zone = app.state.reminderTimezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+      try { date(0, zone); } catch { zone = "UTC"; }
+      return note(t("security.log.zone", { zone })) + grouped(logEntries, (entry) => row(
+        auditLabels[entry.action] || t("ui.security_change"), { icon: entry.action.includes("password") ? "key" : "shield",
+          subtitle: [entry.device, time(entry.created_at, zone)].filter(Boolean).join(" · ") }), zone)
+        + (logMore ? link(t("security.log.more"), "loadSecurityLog") : "");
+    }
+
+    function grouped(items, makeRow, zone) {
       if (!items.length) return note(t("ui.no_records_yet"));
       let last = "";
       return items.map((item) => {
-        const day = date(item.created_at);
+        const day = date(item.created_at, zone);
         const heading = last === day ? "" : section(day);
         last = day;
         return heading + makeRow(item);
@@ -466,13 +480,6 @@
       if (setting === "haptics") { app.setHaptics(value); return; }
       input.checked = !value;
       void busy(input, async (current) => {
-        if (setting === "passkey") {
-          if (!value) { change("passkeys"); return; }
-          const { error } = await app.authClient.auth.registerPasskey();
-          if (error) throw error;
-          if (current()) change("security", { focus: false, message: t("ui.passkey_added") });
-          return;
-        }
         await patchPrefs({ [`${setting}_enabled`]: value });
         if (current()) change(route, { focus: false });
       });
@@ -556,14 +563,26 @@
         app.download(`crest-${at.slice(0, 10)}.json`, JSON.stringify({ format, at, payload, kpiMethodVersion, restoredFromKpiMethodVersion, restConflict }), "application/json");
       } else if (action === "exportCsv") app.exportCsv();
       else if (action === "exportPdf") app.printAnalytics();
-      else if (action === "registerPasskey" || action === "removePasskey") {
-        if (action === "removePasskey" && !confirm(t("ui.remove_this_passkey_from_your_account"))) return;
+      else if (action === "loadSecurityLog") {
+        const cursor = logEntries.at(-1);
+        if (!cursor || !logMore) return;
+        const page = await app.rpc("crest_security_log_page", { p_before_time: cursor.created_at, p_before_id: cursor.id });
+        if (current()) {
+          appendLogPage(page);
+          change("securityLog", { focus: false });
+          (root.querySelector('[data-action="loadSecurityLog"]') || root.querySelector("h2")).focus();
+        }
+      } else if (action === "registerPasskey" || action === "removePasskey") {
+        if (action === "removePasskey" && !confirm(t(credentialCount === 1 ? "auth.passkey.last" : "ui.remove_this_passkey_from_your_account"))) return;
         const { error } = action === "registerPasskey" ? await app.authClient.auth.registerPasskey()
           : await app.authClient.auth.passkey.delete({ passkeyId: arg });
-        if (error) throw error;
+        if (error) {
+          if (current() && app.passkeyCancelled?.(error)) { status(t("auth.passkey.cancelled")); return; }
+          throw error;
+        }
         if (current()) change("passkeys", { message: action === "registerPasskey" ? t("ui.key_added") : t("ui.key_removed") });
       } else if (action === "revokeDevice" || action === "revokeOthers") {
-        if (!confirm(action === "revokeDevice" ? t("ui.end_this_crest_session") : t("ui.end_all_other_crest_sessions"))) return;
+        if (!confirm(action === "revokeDevice" ? t("security.device.revoke", { name: detail.label || deviceInfo(detail.browser).label }) : t("ui.end_all_other_crest_sessions"))) return;
         if (action === "revokeDevice") {
           if (!await app.rpc("crest_revoke_device", { p_session: detail.id })) throw new Error();
         } else if ((await app.authClient.auth.signOut({ scope: "others" })).error) throw new Error();
@@ -634,7 +653,7 @@
     return { open, refreshLanguage() {
       ({ pages, accents, colors, locks, frequencies, kindLabels, modeLabels, scopes, operations, auditLabels } = labels());
       if (root.childElementCount) change(route, { focus: false });
-    }, close() { ++renderId; ephemeralKey = ""; draftImport = null; detail = null; prefs = null; agentData = null;
+    }, close() { ++renderId; ephemeralKey = ""; draftImport = null; detail = null; prefs = null; agentData = null; logEntries = []; logMore = false; credentialCount = 0; devices = [];
       app.mountPreferences?.(null); root.replaceChildren(); } };
   }
 

@@ -66,7 +66,7 @@ test("the planner stays hidden and inert until authentication succeeds", () => {
   const html = read("index.html");
   const css = read("styles.css");
   const script = read("script.js");
-  assert.match(html, /<div class="app-root" id="appRoot" aria-hidden="true" inert>/);
+  assert.match(html, /<div class="app-root" id="appRoot" aria-hidden="true" inert hidden>/);
   assert.match(css, /body:not\(\.is-authenticated\) \.app-root/);
   assert.match(script, /appRoot\.inert = !authenticated/);
   assert.match(script, /setAuthenticatedUi\(false\)/);
@@ -86,9 +86,10 @@ test("PWA keeps an id and repairs changed push subscriptions through the page", 
 test("device-data deletion is gated by cloud save and notification revocation", () => {
   const client = read("script.js");
   const secureLogout = client.slice(client.indexOf("async function logoutAndDeleteDeviceData"), client.indexOf("async function revokeDeviceNotification"));
-  assert.ok(secureLogout.indexOf("await pushCloudState") < secureLogout.indexOf("localStorage.removeItem(`crest-user-${userId}`)"));
-  assert.ok(secureLogout.indexOf("await revokeDeviceNotification") < secureLogout.indexOf("localStorage.removeItem(`crest-user-${userId}`)"));
-  assert.match(secureLogout, /localStorage\.getItem\(legacyClaimedStorageKey\) === userId/);
+  const deletion = secureLogout.indexOf("protection.destroyLocalData");
+  assert.ok(deletion > secureLogout.indexOf("await pushCloudState"));
+  assert.ok(deletion > secureLogout.indexOf("await revokeDeviceNotification"));
+  assert.ok(deletion > secureLogout.indexOf("state.localSync?.pending"));
   const revocation = client.slice(client.indexOf("async function revokeDeviceNotification"), client.indexOf("async function saveProfileName"));
   assert.match(revocation, /let serverRevoked = true/);
   assert.match(revocation, /let browserRevoked = true/);

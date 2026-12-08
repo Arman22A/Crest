@@ -1,6 +1,7 @@
 (function () {
   const i18n = window.CrestI18n;
   const { t } = i18n;
+  const protection = window.CrestAccountProtection;
   const planStartDate = new Date(2026, 6, 4);
   const planEndDate = new Date(2026, 7, 4);
   const legacyStorageKey = "month-progress-v1";
@@ -20,7 +21,7 @@
   const vapidPublicKey = "BA1j44cNJV6QoirknYZOiFPQaLiygwxyVmRbaFCcIm3V5lFmTeM-S1SgctoZXNNR5makhB7ip44OcXjDXNMeRQc";
   const calendarBlue = "#286fb4";
   const authClient = localPreview ? null : window.supabase.createClient(supabaseUrl, cloudPublishableKey, {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, experimental: { passkey: true } }
+    auth: { persistSession: true, autoRefreshToken: true, flowType: "pkce", detectSessionInUrl: false, experimental: { passkey: true } }
   });
 
   let sharedProgressText = localStorage.getItem(storageKey);
@@ -48,7 +49,15 @@
   let compareEnd = "";
   let lastDisciplineStreak = null;
   let backgroundedAt = null;
+  let backgroundedTick = null;
   let screenLocked = false;
+  let authEpoch = 0;
+  let authBlocked = Boolean(bootstrapUserId && localStorage.getItem(protection.revokedKey(storageKey)));
+  const recoveryGuard = "crest-password-recovery-v2";
+  const recoveryStorageKey = "crest-recovery-auth-v2";
+  let recoverySession = null;
+  let recoveryClient;
+  let processingRecovery = false;
   const calendarViewKey = `${storageKey}:calendar-view-v2`;
   const calendarView = readCalendarView();
   let calendarAnchor = calendarView.anchor;
@@ -193,6 +202,10 @@
   const loginEmail = document.querySelector("#loginEmail");
   const loginPassword = document.querySelector("#loginPassword");
   const authStatus = document.querySelector("#authStatus");
+  const recoveryRequest = document.querySelector("#recoveryRequest");
+  const recoveryPassword = document.querySelector("#recoveryPassword");
+  const openRecovery = document.querySelector("#openRecovery");
+  const cancelRecovery = document.querySelector("#cancelRecovery");
   const calendarEditorModal = document.querySelector("#calendarEditorModal");
   const calendarEditorBackdrop = document.querySelector("#calendarEditorBackdrop");
   const closeCalendarEditorButton = document.querySelector("#closeCalendarEditor");
@@ -240,7 +253,7 @@
   if (localPreview) {
     setAuthenticatedUi(true);
   } else {
-    initializeAuth();
+    queueMicrotask(initializeAuth);
   }
   if ("clearAppBadge" in navigator) navigator.clearAppBadge().catch(() => {});
 
@@ -333,7 +346,10 @@
   document.querySelector("#showOrganizerDevices").onclick = openOrganizerDevices;
   document.querySelector("#showOrganizerAgents").onclick = openOrganizerAgents;
   const lockSetting = document.querySelector("#screenLockSetting");
-  lockSetting.onchange = () => localStorage.setItem(`${storageKey}:lock-v2`, lockSetting.value);
+  lockSetting.onchange = () => {
+    localStorage.setItem(`${storageKey}:lock-v2`, lockSetting.value);
+    protection.writeLock(localStorage, storageKey, false, Date.now());
+  };
   const settings = window.CrestSettings.mount(settingsSpace, {
     state, localPreview, escapeHtml, authClient, account: () => !screenLocked && currentSession,
     setTheme: (theme) => applyTheme(theme, { save: true }), setAccent: (accent) => applyAccent(accent, { save: true }),
@@ -373,7 +389,8 @@
     makeLocalBackup: makeOrganizerBackup, restore: restoreOrganizerBackup,
     push: pushCloudState, download: downloadOrganizerFile, exportCsv: exportOrganizerCsv,
     printAnalytics: () => { showOrganizerPage("analytics"); window.print(); },
-    passkeySupported: () => Boolean(window.PublicKeyCredential && authClient?.auth?.passkey)
+    passkeySupported: () => Boolean(window.isSecureContext && window.PublicKeyCredential && authClient?.auth?.passkey),
+    passkeyCancelled
   });
   document.querySelector("#exportOrganizerCsv").onclick = exportOrganizerCsv;
   document.querySelector("#printOrganizerAnalytics").onclick = () => {
@@ -387,18 +404,24 @@
     saveState();
   };
   const passkeyLogin = document.querySelector("#passkeyLogin");
-  passkeyLogin.hidden = !authClient || !window.PublicKeyCredential || !authClient.auth.signInWithPasskey;
+  const passkeyLoginAvailable = Boolean(window.isSecureContext && window.PublicKeyCredential && authClient?.auth.signInWithPasskey);
+  passkeyLogin.hidden = !passkeyLoginAvailable;
   passkeyLogin.onclick = async () => {
+    if (recoverySession || processingRecovery) return;
     setAuthBusy(true);
     try {
       const { data, error } = await authClient.auth.signInWithPasskey();
       if (error || !data.session) throw error || new Error("Missing session");
       unlockOrganizerScreen(data.session);
-      await activateSession(data.session);
-    } catch {
-      setAuthStatus(t("ui.could_not_sign_in_with_a_passkey"), "error");
+      activateSession(data.session);
+    } catch (error) {
+      setAuthStatus(t(passkeyCancelled(error) ? "auth.passkey.cancelled" : "auth.passkey.unavailable"), "error");
     } finally { setAuthBusy(false); }
   };
+  openRecovery.onclick = () => showRecoveryForm("request");
+  cancelRecovery.onclick = () => void leaveRecovery();
+  recoveryRequest.onsubmit = requestPasswordRecovery;
+  recoveryPassword.onsubmit = finishPasswordRecovery;
   document.querySelector("#registerPasskey").onclick = async () => {
     if (!currentSession) return;
     try {
@@ -490,20 +513,48 @@
 
   window.addEventListener("online", handleAppResume);
   window.addEventListener("storage", (event) => {
+    if (bootstrapUserId && event.key === protection.revokedKey(storageKey) && event.newValue) {
+      authBlocked = true;
+      showSignedOut(t("auth.session.ended"));
+      return;
+    }
+    if (bootstrapUserId && event.key === protection.lockStateKey(storageKey) && currentSession &&
+      protection.readLock(localStorage, storageKey).locked && !screenLocked) {
+      lockOrganizerScreen({ persist: false });
+      return;
+    }
+    if (bootstrapUserId && event.key === storageKey && event.newValue === null) {
+      showSignedOut(t("auth.session.ended"));
+      return;
+    }
     if (!bootstrapUserId || event.key !== storageKey || !event.newValue || isCloudBusy) return;
     void readSharedProgress().catch(reportProgressStorageError);
   });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") {
       backgroundedAt = Date.now();
+      backgroundedTick = performance.now();
+      rememberActivity();
       return;
     }
-    const minutes = Number(localStorage.getItem(`${storageKey}:lock-v2`) || 0);
-    if (currentSession && backgroundedAt !== null &&
-      (minutes === -1 || (minutes > 0 && Date.now() - backgroundedAt >= minutes * 60000))) lockOrganizerScreen();
-    backgroundedAt = null;
-    handleAppResume();
+    resumeProtectedScreen();
   });
+  window.addEventListener("pagehide", () => {
+    if (!currentSession) return;
+    if (backgroundedAt === null) {
+      backgroundedAt = Date.now();
+      backgroundedTick = performance.now();
+      rememberActivity();
+    }
+    setAuthenticatedUi(false);
+    closePrivateSurfaces();
+  });
+  window.addEventListener("pageshow", (event) => { if (event.persisted) void restoreProtectedPage(); });
+  for (const event of ["pointerdown", "keydown", "input"]) {
+    window.addEventListener(event, () => {
+      if (Date.now() - (protection.readLock(localStorage, storageKey).lastActive || 0) > 5000) rememberActivity();
+    }, { capture: true });
+  }
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.addEventListener("message", (event) => {
       if (event.data?.type === "CREST_PUSH_SUBSCRIPTION_CHANGED") {
@@ -513,31 +564,45 @@
   }
 
   async function initializeAuth() {
-    const { data, error } = await authClient.auth.getSession();
-    if (error) {
-      showSignedOut(t("ui.could_not_verify_your_account_check_your"), "error");
-    } else if (data.session) {
-      activateSession(data.session);
-    } else {
-      showSignedOut(t("ui.sign_in_to_open_your_calendar"));
-    }
-
     authClient.auth.onAuthStateChange((event, session) => {
-      currentSession = session;
       if (event === "SIGNED_OUT") {
-        showSignedOut(t("ui.you_signed_out"));
+        if (!processingRecovery) {
+          authBlocked = true;
+          showSignedOut(t("ui.you_signed_out"));
+        }
         return;
       }
-      if (!session) return;
+      if (event === "INITIAL_SESSION" || event === "PASSWORD_RECOVERY" || processingRecovery || recoverySession ||
+        sessionStorage.getItem(recoveryGuard) || authBlocked || !session) return;
       if (event === "TOKEN_REFRESHED") {
+        if (currentSession?.user.id === session.user.id) currentSession = session;
         renderAccount();
         return;
       }
-      setTimeout(() => activateSession(session), 0);
+      if (event === "SIGNED_IN" && (!currentSession || currentSession.user.id !== session.user.id)) {
+        const epoch = authEpoch;
+        setTimeout(() => { if (epoch === authEpoch) activateSession(session, { opening: true }); }, 0);
+      }
     });
+    if (await handleRecoveryReturn()) return;
+    if (authBlocked) { showSignedOut(t("auth.session.ended")); return; }
+    const epoch = authEpoch;
+    try {
+      const { data, error } = await authClient.auth.getSession();
+      if (epoch !== authEpoch) return;
+      if (error) {
+        if (protection.invalidSession(error)) endInvalidSession();
+        else showSignedOut(t("ui.could_not_verify_your_account_check_your"), "error");
+      } else if (data.session) {
+        activateSession(data.session, { opening: true });
+      } else showSignedOut(t("ui.sign_in_to_open_your_calendar"));
+    } catch {
+      if (epoch === authEpoch) showSignedOut(t("ui.could_not_verify_your_account_check_your"), "error");
+    }
   }
 
-  function activateSession(session) {
+  function activateSession(session, { opening = false } = {}) {
+    if (authBlocked || recoverySession || sessionStorage.getItem(recoveryGuard)) return;
     currentSession = session;
     const userId = session.user.id;
     if (bootstrapUserId !== userId) {
@@ -553,9 +618,15 @@
       saveState({ skipCloud: true });
     }
 
-    const alwaysLock = Number(localStorage.getItem(`${storageKey}:lock-v2`)) === -1;
-    if (alwaysLock && !sessionStorage.getItem(`${storageKey}:unlocked`)) lockOrganizerScreen();
-    else setAuthenticatedUi(!screenLocked);
+    const unlockedHandoff = sessionStorage.getItem(`${storageKey}:reauth-handoff-v2`) === "1";
+    sessionStorage.removeItem(`${storageKey}:reauth-handoff-v2`);
+    const record = protection.readLock(localStorage, storageKey);
+    if (screenLocked || protection.checkLock(lockSettingValue(), record, Date.now(), { opening: opening && !unlockedHandoff })) {
+      lockOrganizerScreen();
+      return;
+    }
+    setAuthenticatedUi(true);
+    rememberActivity();
     renderProfilePhoto();
     renderAccount();
     startAutoSync();
@@ -593,46 +664,171 @@
   }
 
   function showSignedOut(message, type) {
+    authEpoch++;
     currentSession = null;
-    if (organizerPage === "settings") showOrganizerPage("calendar");
     setAuthenticatedUi(false);
+    closePrivateSurfaces();
     if (cloudPullTimer) clearInterval(cloudPullTimer);
+    clearTimeout(cloudSaveTimer);
+    clearTimeout(notesCloudSaveTimer);
     cloudPullTimer = null;
     renderAccount();
     setAuthStatus(message, type);
   }
 
+  function endInvalidSession() {
+    authBlocked = true;
+    if (bootstrapUserId) localStorage.setItem(protection.revokedKey(storageKey), "1");
+    showSignedOut(t("auth.session.ended"), "error");
+  }
+
   function setAuthenticatedUi(authenticated) {
     authScreen.hidden = authenticated;
     document.body.classList.toggle("is-authenticated", authenticated);
+    appRoot.hidden = !authenticated;
     appRoot.inert = !authenticated;
     if (authenticated) appRoot.removeAttribute("aria-hidden");
     else appRoot.setAttribute("aria-hidden", "true");
   }
 
   function showAuthMode() {
-    loginForm.hidden = false;
+    if (recoverySession || processingRecovery) return;
+    showRecoveryForm(null);
     setAuthStatus(t("ui.sign_in_to_continue_on_any_device"));
     loginEmail.focus();
   }
 
+  function showRecoveryForm(mode) {
+    loginForm.hidden = Boolean(mode);
+    loginTab.disabled = mode === "password";
+    openRecovery.hidden = Boolean(mode);
+    passkeyLogin.hidden = Boolean(mode) || !passkeyLoginAvailable;
+    recoveryRequest.hidden = mode !== "request";
+    recoveryPassword.hidden = mode !== "password";
+    cancelRecovery.hidden = !mode;
+    if (mode === "request") recoveryRequest.elements.email.focus();
+    if (mode === "password") recoveryPassword.elements.password.focus();
+  }
+
+  async function requestPasswordRecovery(event) {
+    event.preventDefault();
+    if (processingRecovery || recoverySession) return;
+    const url = new URL(location.pathname, location.origin);
+    url.searchParams.set("recovery", "1");
+    setAuthBusy(true);
+    try {
+      await passwordRecoveryClient().auth.resetPasswordForEmail(recoveryRequest.elements.email.value.trim(), { redirectTo: url.href });
+    } catch {
+      // Do not distinguish known and unknown addresses in this response.
+    } finally {
+      setAuthBusy(false);
+      setAuthStatus(t("auth.recovery.sent"));
+    }
+  }
+
+  function passwordRecoveryClient() {
+    if (recoveryClient) return recoveryClient;
+    const transient = new Map();
+    const verifier = recoveryStorageKey + "-code-verifier";
+    recoveryClient = window.supabase.createClient(supabaseUrl, cloudPublishableKey, {
+      auth: { storageKey: recoveryStorageKey, persistSession: true, autoRefreshToken: false,
+        detectSessionInUrl: false, flowType: "pkce", storage: {
+          getItem: key => key === verifier ? localStorage.getItem(key) : transient.get(key) ?? null,
+          setItem: (key, value) => key === verifier ? localStorage.setItem(key, value) : transient.set(key, value),
+          removeItem: key => key === verifier ? localStorage.removeItem(key) : transient.delete(key)
+        } }
+    });
+    return recoveryClient;
+  }
+
+  async function handleRecoveryReturn() {
+    const url = new URL(location.href);
+    if (!url.searchParams.has("recovery") && !url.searchParams.has("code") && !url.searchParams.has("error") &&
+      !/(?:^#|&)(?:access_token|error|type)=/.test(url.hash) && !sessionStorage.getItem(recoveryGuard)) return false;
+    const code = url.searchParams.get("recovery") === "1" ? url.searchParams.get("code") : null;
+    const interrupted = Boolean(sessionStorage.getItem(recoveryGuard));
+    if (!interrupted && !code) {
+      history.replaceState(history.state, "", location.pathname);
+      showRecoveryForm("request");
+      showSignedOut(t("auth.recovery.invalid"), "error");
+      return true;
+    }
+    processingRecovery = true;
+    sessionStorage.setItem(recoveryGuard, "1");
+    history.replaceState(history.state, "", location.pathname);
+    try {
+      if (code) {
+        const { data, error } = await passwordRecoveryClient().auth.exchangeCodeForSession(code);
+        if (!error && data.session && data.redirectType === "recovery") {
+          recoverySession = data.session;
+          showRecoveryForm("password");
+          setAuthStatus("");
+          return true;
+        }
+      }
+      await leaveRecovery("auth.recovery.invalid");
+    } catch {
+      await leaveRecovery("auth.recovery.invalid");
+    } finally { processingRecovery = false; }
+    return true;
+  }
+
+  async function leaveRecovery(message) {
+    if (recoverySession || sessionStorage.getItem(recoveryGuard)) {
+      const { error } = await passwordRecoveryClient().auth.signOut({ scope: "local" }).catch(error => ({ error }));
+      if (error && !protection.invalidSession(error)) {
+        setAuthStatus(t("auth.recovery.retry"), "error");
+        return false;
+      }
+      sessionStorage.removeItem(recoveryGuard);
+      recoverySession = null;
+    }
+    recoveryPassword.reset();
+    showRecoveryForm(null);
+    showSignedOut(message ? t(message) : t("ui.sign_in_to_open_your_calendar"), message === "auth.recovery.invalid" ? "error" : "");
+    return true;
+  }
+
+  async function finishPasswordRecovery(event) {
+    event.preventDefault();
+    if (!recoverySession) return;
+    const { password, confirmation } = recoveryPassword.elements;
+    if (password.value !== confirmation.value) { setAuthStatus(t("ui.the_new_passwords_do_not_match"), "error"); return; }
+    setAuthBusy(true);
+    try {
+      const { error } = await passwordRecoveryClient().auth.updateUser({ password: password.value });
+      if (error) {
+        if (protection.invalidSession(error)) await leaveRecovery("auth.recovery.invalid");
+        else setAuthStatus(t("auth.recovery.retry"), "error");
+        return;
+      }
+      await leaveRecovery("auth.recovery.done");
+    } catch { setAuthStatus(t("auth.recovery.retry"), "error"); }
+    finally { setAuthBusy(false); }
+  }
+
   async function loginAccount(event) {
     event.preventDefault();
+    if (recoverySession || processingRecovery || loginForm.hidden) return;
     setAuthBusy(true);
     setAuthStatus(t("ui.signing_in"));
-    const { data, error } = await authClient.auth.signInWithPassword({
-      email: loginEmail.value.trim(),
-      password: loginPassword.value
-    });
-    setAuthBusy(false);
-    if (error || !data.session) {
-      setAuthStatus(authErrorMessage(error), "error");
-      return;
+    try {
+      const { data, error } = await authClient.auth.signInWithPassword({
+        email: loginEmail.value.trim(),
+        password: loginPassword.value
+      });
+      if (error || !data.session) {
+        setAuthStatus(authErrorMessage(error), "error");
+        return;
+      }
+      unlockOrganizerScreen(data.session);
+      setAuthStatus(t("ui.signed_in_loading_your_calendar"), "ok");
+      activateSession(data.session);
+    } catch { setAuthStatus(t("ui.could_not_verify_your_account_check_your"), "error"); }
+    finally {
+      loginPassword.value = "";
+      setAuthBusy(false);
     }
-    unlockOrganizerScreen(data.session);
-    loginPassword.value = "";
-    setAuthStatus(t("ui.signed_in_loading_your_calendar"), "ok");
-    activateSession(data.session);
   }
 
   async function logoutAccount() {
@@ -685,25 +881,25 @@
       return;
     }
 
-    const { error } = await authClient.auth.signOut({ scope: "local" });
-    if (error) {
-      setSyncStatus(t("ui.removal_stopped_could_not_end_the_account"), "error");
+    try {
+      const deleted = await navigator.locks.request(`${storageKey}:local-progress`, async () => {
+        adoptSharedProgress();
+        if (state.localSync?.pending || state.localSync?.inFlight || state.localSync?.conflict) return false;
+        const { error } = await authClient.auth.signOut({ scope: "local" });
+        if (error) throw error;
+        showSignedOut(t("ui.you_signed_out"));
+        protection.destroyLocalData(localStorage, sessionStorage, userId);
+        return true;
+      });
+      if (deleted) { window.location.reload(); return; }
+      setSyncStatus(t("ui.removal_stopped_could_not_safely_save_your"), "error");
+    } catch {
+      if (currentSession) setSyncStatus(t("ui.removal_stopped_could_not_end_the_account"), "error");
+      else setAuthStatus(t("auth.delete.incomplete"), "error");
+    } finally {
       logoutButton.disabled = false;
       deleteDeviceDataButton.disabled = false;
-      return;
     }
-
-    clearTimeout(cloudSaveTimer);
-    clearTimeout(notesCloudSaveTimer);
-    await updateSharedProgress(() => {
-      localStorage.removeItem(`crest-user-${userId}`);
-    }).catch(reportProgressStorageError);
-    localStorage.removeItem(activeUserStorageKey);
-    if (localStorage.getItem(legacyClaimedStorageKey) === userId) {
-      localStorage.removeItem(legacyStorageKey);
-      localStorage.removeItem(legacyClaimedStorageKey);
-    }
-    window.location.reload();
   }
 
   async function revokeDeviceNotification(options = {}) {
@@ -724,8 +920,8 @@
 
     try {
       if ("serviceWorker" in navigator) {
-        const registration = await navigator.serviceWorker.ready;
-        const subscription = await registration.pushManager.getSubscription();
+        const registration = await navigator.serviceWorker.getRegistration();
+        const subscription = await registration?.pushManager.getSubscription();
         if (subscription) browserRevoked = await subscription.unsubscribe();
       }
     } catch {
@@ -1515,6 +1711,7 @@
   }
 
   function handleAppResume() {
+    if (screenLocked || authBlocked || appRoot.inert) return;
     refreshCurrentDate();
     pullCloudState({ auto: true });
       refreshNotificationSubscription();
@@ -2707,6 +2904,7 @@
   }
 
   function showOrganizerDialog(title, body) {
+    if (appRoot.inert || screenLocked || authBlocked) return;
     organizerDialog.classList.remove("organizer-editor-screen");
     organizerDialog.innerHTML = `<form method="dialog" class="organizer-dialog-head">
       <h2 id="organizerDialogTitle">${escapeHtml(title)}</h2><button class="icon-button crest-dismiss" aria-label="${t("ui.close")}" title="${t("ui.close")}"></button></form>${body}`;
@@ -3416,7 +3614,7 @@
   }
 
   function openOrganizerSearch(event) {
-    if (organizerSearch.open) return;
+    if (organizerSearch.open || appRoot.inert || screenLocked || authBlocked) return;
     const trigger = event.currentTarget;
     organizerSearch.innerHTML = `<form method="dialog" class="organizer-dialog-head"><h2 id="organizerSearchTitle">${t("ui.search")}</h2>
       <button class="icon-button crest-dismiss" aria-label="${t("ui.close")}" title="${t("ui.close")}"></button></form>
@@ -3541,25 +3739,89 @@
     status.hidden = false;
   }
 
-  function lockOrganizerScreen() {
-    screenLocked = true;
-    if (organizerDialog.open) organizerDialog.close();
-    if (organizerSearch.open) organizerSearch.close();
+  function closePrivateSurfaces() {
+    document.activeElement?.blur();
+    for (const surface of document.querySelectorAll("dialog[open]")) surface.close();
+    for (const surface of document.querySelectorAll("[popover]")) surface.hidePopover?.();
+    organizerSearch.replaceChildren();
+    organizerDialog.replaceChildren();
+    closeCalendarEditor();
     closeTaskEditor();
-    if (activeModal === "profile") closeProfileModal();
+    closeProfileModal();
+    closeDayModal();
+    if (organizerPage === "settings") settings.close();
     if (organizerPage === "settings") showOrganizerPage("calendar");
+  }
+
+  function lockSettingValue() { return localStorage.getItem(`${storageKey}:lock-v2`) || "0"; }
+
+  function rememberActivity() {
+    if (!currentSession || screenLocked || appRoot.inert || protection.readLock(localStorage, storageKey).locked) return;
+    protection.writeLock(localStorage, storageKey, false, Date.now());
+  }
+
+  function resumeProtectedScreen() {
+    const record = protection.readLock(localStorage, storageKey);
+    const minutes = protection.mode(lockSettingValue());
+    const monotonicElapsed = backgroundedTick === null ? 0 : performance.now() - backgroundedTick;
+    if (currentSession && (screenLocked || protection.checkLock(minutes, record, Date.now(), { hiddenAt: backgroundedAt }) ||
+      (minutes > 0 && monotonicElapsed >= minutes * 60000))) lockOrganizerScreen();
+    backgroundedAt = backgroundedTick = null;
+    if (currentSession && !screenLocked && !authBlocked) {
+      setAuthenticatedUi(true);
+      rememberActivity();
+      handleAppResume();
+    }
+  }
+
+  async function restoreProtectedPage() {
+    if (!currentSession || screenLocked || authBlocked) return;
+    const epoch = authEpoch;
+    const snapshotMissing = bootstrapUserId && !localStorage.getItem(storageKey);
+    if (snapshotMissing || localStorage.getItem(protection.revokedKey(storageKey))) { endInvalidSession(); return; }
+    try {
+      const { data, error } = await authClient.auth.getSession();
+      if (epoch !== authEpoch) return;
+      if (protection.invalidSession(error) || (!error && data.session?.user.id !== currentSession?.user.id)) {
+        endInvalidSession();
+        return;
+      }
+      if (data.session) currentSession = data.session;
+    } catch { /* A network interruption is not a revocation. */ }
+    if (epoch === authEpoch) resumeProtectedScreen();
+  }
+
+  function lockOrganizerScreen({ persist = true } = {}) {
+    screenLocked = true;
+    authEpoch++;
     setAuthenticatedUi(false);
+    closePrivateSurfaces();
+    if (persist) protection.writeLock(localStorage, storageKey, true, Date.now());
     setAuthStatus(t("ui.crest_is_locked_sign_in_again_to"));
   }
 
   function unlockOrganizerScreen(session) {
+    authEpoch++;
     screenLocked = false;
-    sessionStorage.setItem(`crest-user-${session.user.id}:unlocked`, "1");
+    authBlocked = false;
+    const key = `crest-user-${session.user.id}`;
+    localStorage.removeItem(protection.revokedKey(key));
+    sessionStorage.removeItem(recoveryGuard);
+    protection.writeLock(localStorage, key, false, Date.now());
+    if (bootstrapUserId !== session.user.id) sessionStorage.setItem(`${key}:reauth-handoff-v2`, "1");
+  }
+
+  function passkeyCancelled(error) {
+    return ["NotAllowedError", "AbortError"].includes(error?.name) ||
+      ["NotAllowedError", "AbortError"].includes(error?.cause?.name) || error?.code === "ERROR_CEREMONY_ABORTED";
   }
 
   async function organizerRpc(name, args) {
     if (!currentSession || screenLocked) throw new Error("Sign in required");
+    const epoch = authEpoch;
     const { data, error } = await authClient.rpc(name, args);
+    if (epoch !== authEpoch) throw new Error("Session changed");
+    if (protection.invalidSession(error)) endInvalidSession();
     if (error) throw error;
     return data;
   }
@@ -4481,7 +4743,7 @@
   }
 
   function getSyncSettings(options = {}) {
-    if (!currentSession?.access_token) {
+    if (!currentSession?.access_token || authBlocked || screenLocked) {
       if (!options.silent) {
         setSyncStatus(t("ui.sign_in_to_your_crest_account_first"), "error");
       }
@@ -4844,8 +5106,11 @@
   }
 
   async function cloudRequest(action, settings, data = {}, options = {}) {
+    const epoch = authEpoch;
     const { data: sessionData, error: sessionError } = await authClient.auth.getSession();
+    if (epoch !== authEpoch || screenLocked || authBlocked) throw new Error("Session changed");
     const session = sessionData?.session;
+    if (protection.invalidSession(sessionError) || (!sessionError && !session)) endInvalidSession();
     if (sessionError || !session || session.user.id !== settings?.userId || session.user.id !== bootstrapUserId) {
       const authError = new Error("Authentication required");
       authError.code = "AUTH_REQUIRED";
@@ -4863,6 +5128,18 @@
       body: JSON.stringify({ action, ...data })
     });
     const result = await response.json().catch(() => ({}));
+    if (epoch === authEpoch && response.status === 401 && !options.retried &&
+      !protection.invalidSession(result)) {
+      const refreshed = await authClient.auth.refreshSession();
+      if (epoch !== authEpoch) throw new Error("Session changed");
+      if (protection.invalidSession(refreshed.error) || (!refreshed.error && !refreshed.data?.session)) endInvalidSession();
+      if (refreshed.data?.session) {
+        return cloudRequest(action, settings, data, { ...options, retried: true });
+      }
+    }
+    if (epoch === authEpoch && (protection.invalidSession(result) ||
+      (response.status === 403 && ["OWNER_REQUIRED", "ACCESS_DENIED"].includes(result.code)))) endInvalidSession();
+    if (epoch !== authEpoch) throw new Error("Session changed");
     if (!response.ok) {
       const error = new Error(result.error || "Cloud request failed");
       error.code = result.code || "CLOUD_ERROR";
@@ -5514,7 +5791,7 @@
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("sw.js?v=2.0-dev.25").then((registration) => registration.update()).catch(() => {});
+      navigator.serviceWorker.register("sw.js?v=2.0-dev.26").then((registration) => registration.update()).catch(() => {});
     });
   }
 })();

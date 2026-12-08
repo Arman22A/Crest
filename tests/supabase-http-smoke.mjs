@@ -45,6 +45,22 @@ const userApi = (body) => request("/functions/v1/crest-user-api", { token, body 
 const first = await userApi({ action: "pull" });
 assert.equal(first.status, 200, "authorized Edge pull");
 assert.equal(first.data.revision, 1);
+const secondDevice = await request("/auth/v1/token?grant_type=password", { body: { email, password } });
+assert.equal(secondDevice.status, 200);
+const sessions = await request("/rest/v1/rpc/crest_list_devices", { token, body: {} });
+assert.equal(sessions.status, 200);
+const target = sessions.data.find(row => !row.current_device);
+assert.ok(target?.id, "second device is listed");
+assert.equal((await request("/rest/v1/rpc/crest_revoke_device", { token, body: { p_session: target.id } })).data, true);
+const rejected = await request("/functions/v1/crest-user-api", { token: secondDevice.data.access_token, body: { action: "pull" } });
+assert.ok([401, 403].includes(rejected.status), "revoked access no longer authorizes Crest");
+const refreshRejected = await request("/auth/v1/token?grant_type=refresh_token", { body: { refresh_token: secondDevice.data.refresh_token } });
+assert.ok([400, 401, 403].includes(refreshRejected.status), "revoked session cannot refresh");
+assert.equal((await userApi({ action: "pull" })).status, 200, "current device retains access");
+const newDeviceSession = await request("/auth/v1/token?grant_type=password", { body: { email, password } });
+assert.equal(newDeviceSession.status, 200, "fresh authentication after revocation");
+assert.equal((await request("/functions/v1/crest-user-api", { token: newDeviceSession.data.access_token,
+  body: { action: "pull" } })).status, 200, "fresh session can use Crest");
 const denied = [
   await request("/rest/v1/progress_sync", { token, body: { sync_id: `user:${id}`, user_id: id, payload: {} } }),
   await request(`/rest/v1/progress_sync?user_id=eq.${id}`, { token, method: "PATCH", body: { payload: {} } }),

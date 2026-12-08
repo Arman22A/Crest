@@ -17,6 +17,7 @@ jobs:
         with:
           node-version: 22
       - run: node --check script.js
+      - run: node --check account-protection.js
       - run: node --check appearance-init.js
       - run: node --check messages.js
       - run: node --check i18n.js
