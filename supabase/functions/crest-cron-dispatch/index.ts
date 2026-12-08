@@ -32,7 +32,7 @@ export default {
 async function dispatchReminders(supabase: any) {
   const { data: subscriptions, error } = await supabase
     .from("push_subscriptions")
-    .select("id,subscription,timezone,morning_time,evening_time,reminder_days,last_morning_sent_on,last_evening_sent_on,privacy_mode")
+    .select("id,subscription,timezone,morning_time,evening_time,reminder_days,last_morning_sent_on,last_evening_sent_on,privacy_mode,notification_locale")
     .eq("enabled", true);
   if (error) throw new HttpError(500, "DATABASE_ERROR", "Reminder storage is unavailable");
 
@@ -56,7 +56,7 @@ async function dispatchReminders(supabase: any) {
       if (incomplete.length === 0) continue;
 
       const pushSubscription = validatePushSubscription(subscription.subscription);
-      const payload = reminderPayload(slot, local.date, incomplete, subscription.privacy_mode, appUrl());
+      const payload = reminderPayload(slot, local.date, incomplete, subscription.privacy_mode, appUrl(), subscription.notification_locale);
       const claimed = await claimReminderSlot(supabase, subscription.id, sentColumn, local.date);
       if (!claimed) continue;
       try {

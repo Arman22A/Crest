@@ -30,7 +30,7 @@ const TOP_LEVEL_FIELDS = new Set([
   "notificationPrivacy", "profileName", "profilePhoto", "profilePhotoVersion", "profileUpdatedAt",
   "reminderEvening", "reminderMorning", "reminderTimezone", "reminderUpdatedAt",
   "schemaVersion", "taskTypes", "taskTypesUpdatedAt", "theme", "themeUpdatedAt",
-  "useStarterTemplate", "accent", "accentUpdatedAt", "haptics", "hapticsUpdatedAt",
+  "useStarterTemplate", "accent", "accentUpdatedAt", "haptics", "hapticsUpdatedAt", "uiLanguage",
   "habitsV2", "habitMarksV2", "restV2"
 ]);
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
@@ -103,12 +103,14 @@ export function validateUserAction(body: Record<string, unknown>) {
   if (action === "subscribe") {
     expectOnlyKeys(
       body,
-      ["action", "subscription", "deviceName", "timezone", "morningTime", "eveningTime", "reminderDays", "privacyMode"],
+      ["action", "subscription", "deviceName", "timezone", "morningTime", "eveningTime", "reminderDays", "privacyMode", "deviceLocale"],
       "subscribe request"
     );
+    optionalEnum(body.deviceLocale, "deviceLocale", ["ru", "en"]);
     return {
       action,
       subscription: validatePushSubscription(body.subscription),
+      deviceLocale: body.deviceLocale === "en" ? "en" as const : "ru" as const,
       deviceName: expectString(body.deviceName, "deviceName", 80),
       timezone: validateTimezone(body.timezone),
       morningTime: validateTime(body.morningTime, "morningTime"),
@@ -149,6 +151,7 @@ export function validateProgressPayload(value: unknown) {
   optionalEnum(payload.theme, "theme", ["light", "knight", "dark", "system"]);
   optionalEnum(payload.accent, "accent", ["blue", "gold", "pink", "sky", "red", "green"]);
   optionalBoolean(payload.haptics, "haptics");
+  optionalEnum(payload.uiLanguage, "uiLanguage", ["ru", "en", "system"]);
   optionalEnum(payload.notificationPrivacy, "notificationPrivacy", ["neutral", "detailed"]);
   optionalString(payload.profileName, "profileName", 100);
   optionalProfilePhoto(payload.profilePhoto);

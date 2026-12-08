@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
+import "../messages.js";
+import "../i18n.js";
 
 const script = readFileSync(new URL("../script.js", import.meta.url), "utf8");
 const save = script.slice(script.indexOf("  function saveTaskFromEditor("),
@@ -25,6 +27,7 @@ function fixture({ duplicate = false, rule, source = rule?.amount, target } = {}
   };
   let saves = 0;
   const context = {
+    t: globalThis.CrestI18n.t,
     selectedKey: "2026-12-06",
     visibleMonth: null,
     editingTaskId: task.id,

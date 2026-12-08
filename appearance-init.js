@@ -24,5 +24,7 @@
   }
   applyTheme(saved?.theme);
   document.documentElement.dataset.accent = accent(saved?.accent);
+  window.CrestI18n?.set(saved?.uiLanguage);
+  if (window.CrestI18n) document.documentElement.lang = window.CrestI18n.language();
   window.CrestAppearance = { theme, accent, applyTheme, preference };
 }());

@@ -27,10 +27,14 @@ export function reminderPayload(
   date: string,
   incomplete: unknown[],
   privacyMode: unknown,
-  baseUrl: string
+  baseUrl: string,
+  locale: unknown = "ru"
 ) {
   const count = incomplete.length;
-  let body = slot === "morning"
+  const english = locale === "en";
+  const formattedCount = new Intl.NumberFormat(english ? "en" : "ru").format(count);
+  let body = english ? `${formattedCount} ${count === 1 ? "task" : "tasks"} left${slot === "morning" ? " today" : ""}.`
+    : slot === "morning"
     ? `На сегодня осталось задач: ${count}.`
     : `У тебя осталось задач: ${count}.`;
 
@@ -40,19 +44,26 @@ export function reminderPayload(
       .map((task) => plainObject(task)?.title)
       .filter((title): title is string => typeof title === "string" && title.length > 0)
       .map((title) => title.slice(0, 160));
-    const extra = count > names.length ? ` и ещё ${count - names.length}` : "";
+    const extra = count > names.length ? (english ? ` and ${count - names.length} more` : ` и ещё ${count - names.length}`) : "";
     if (names.length) body = `${names.join(", ")}${extra}.`;
   }
 
   const target = new URL(baseUrl);
   target.searchParams.set("date", date);
   return {
-    title: slot === "morning" ? "План на сегодня" : "Задачи ещё ждут",
+    title: english ? (slot === "morning" ? "Today's plan" : "Tasks still waiting")
+      : slot === "morning" ? "План на сегодня" : "Задачи ещё ждут",
+    locale: english ? "en" : "ru",
     body,
     tag: `crest-${slot}-${date}`,
     incompleteCount: count,
     url: target.toString()
   };
+}
+
+export function testPushCopy(locale: unknown) {
+  return locale === "en" ? { title: "Crest is ready", body: "Test notification delivered. Reminders are ready.", locale: "en" }
+    : { title: "Crest работает", body: "Тестовое уведомление доставлено. Напоминания готовы.", locale: "ru" };
 }
 
 function toMinutes(value: string) {

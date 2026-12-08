@@ -1,15 +1,17 @@
-const cacheName = "crest-v2.0-dev.24";
+const cacheName = "crest-v2.0-dev.25";
 const vapidPublicKey = "BA1j44cNJV6QoirknYZOiFPQaLiygwxyVmRbaFCcIm3V5lFmTeM-S1SgctoZXNNR5makhB7ip44OcXjDXNMeRQc";
 const assets = [
   "./",
   "./index.html",
-  "./appearance-init.js?v=1",
+  "./messages.js?v=1",
+  "./i18n.js?v=1",
+  "./appearance-init.js?v=2",
   "./styles.css?v=2.0-dev.24",
   "./vendor/supabase-2.110.3.js?v=30",
   "./supabase/functions/_shared/organizer.js?v=2.0-dev.22",
-  "./settings.js?v=2.0-dev.23",
-  "./progress-sync.js?v=6",
-  "./script.js?v=2.0-dev.23",
+  "./settings.js?v=2.0-dev.25",
+  "./progress-sync.js?v=7",
+  "./script.js?v=2.0-dev.25",
   "./assets/figma/challenge-switch.svg",
   "./assets/figma/analytics-rest.svg",
   "./assets/figma/close.svg",
@@ -89,7 +91,8 @@ self.addEventListener("push", (event) => {
   const title = payload.title || "Crest";
   const incompleteCount = Number(payload.incompleteCount) || 0;
   const options = {
-    body: payload.body || "Открой Crest и проверь задачи на сегодня.",
+    lang: payload.locale === "en" ? "en" : "ru",
+    body: payload.body || (payload.locale === "en" ? "Open Crest to check today's tasks." : "Открой Crest и проверь задачи на сегодня."),
     icon: "./icon-192.png?v=2",
     badge: "./icon-192.png?v=2",
     tag: payload.tag || "crest-reminder",

@@ -4,7 +4,9 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" id="themeColor" content="#f7f8f3">
-    <script src="appearance-init.js?v=1"></script>
+    <script src="messages.js?v=1"></script>
+    <script src="i18n.js?v=1"></script>
+    <script src="appearance-init.js?v=2"></script>
     <meta name="apple-mobile-web-app-title" content="Crest">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="application-name" content="Crest">
@@ -21,12 +23,12 @@
           <img src="crest-star.svg" alt="">
           <div>
             <h1 id="authTitle">Crest</h1>
-            <p>Твой календарь на всех устройствах</p>
+            <p data-i18n="ui.your_calendar_on_all_your_devices">Твой календарь на всех устройствах</p>
           </div>
         </div>
 
-        <div class="auth-tabs" role="tablist" aria-label="Аккаунт">
-          <button class="auth-tab is-active" id="loginTab" type="button" role="tab" aria-selected="true" aria-controls="loginForm">Войти</button>
+        <div class="auth-tabs" role="tablist" aria-label="Аккаунт" data-i18n-aria-label="ui.account">
+          <button class="auth-tab is-active" id="loginTab" type="button" role="tab" aria-selected="true" aria-controls="loginForm" data-i18n="ui.sign_in">Войти</button>
         </div>
 
         <form class="auth-form" id="loginForm">
@@ -35,22 +37,22 @@
             <input id="loginEmail" type="email" autocomplete="email" inputmode="email" required>
           </label>
           <label for="loginPassword">
-            <span>Пароль</span>
+            <span data-i18n="ui.password">Пароль</span>
             <input id="loginPassword" type="password" autocomplete="current-password" minlength="8" required>
           </label>
-          <button class="primary-button auth-submit" type="submit">Войти</button>
+          <button class="primary-button auth-submit" type="submit" data-i18n="ui.sign_in">Войти</button>
         </form>
 
-        <button class="secondary-button" id="passkeyLogin" type="button" hidden>Войти с ключом доступа</button>
-        <p class="auth-status" id="authStatus">Загрузка аккаунта...</p>
+        <button class="secondary-button" id="passkeyLogin" type="button" hidden data-i18n="ui.sign_in_with_a_passkey_567">Войти с ключом доступа</button>
+        <p class="auth-status" id="authStatus" data-i18n="ui.loading_account">Загрузка аккаунта...</p>
       </section>
     </div>
 
     <div class="app-root" id="appRoot" aria-hidden="true" inert>
     <aside id="preferenceNotice" class="preference-notice" hidden>
       <span role="status"></span>
-      <button class="secondary-button" type="button" data-review-preferences>Разрешить</button>
-      <button class="icon-button crest-dismiss" type="button" data-dismiss-preferences aria-label="Закрыть уведомление" title="Закрыть уведомление"></button>
+      <button class="secondary-button" type="button" data-review-preferences data-i18n="ui.resolve">Разрешить</button>
+      <button class="icon-button crest-dismiss" type="button" data-dismiss-preferences aria-label="Закрыть уведомление" title="Закрыть уведомление" data-i18n-title="ui.dismiss_notification" data-i18n-aria-label="ui.dismiss_notification"></button>
     </aside>
     <main class="app-shell">
       <header class="topbar">
@@ -73,9 +75,9 @@
           <h1>Crest</h1>
         </div>
         <div class="header-actions">
-        <button class="icon-button" id="openOrganizerSearch" type="button" aria-label="Поиск" title="Поиск"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4 4"/></svg></button>
+        <button class="icon-button" id="openOrganizerSearch" type="button" aria-label="Поиск" title="Поиск" data-i18n-title="ui.search" data-i18n-aria-label="ui.search"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4 4"/></svg></button>
         <div id="headerStreak"></div>
-        <button class="icon-button profile-button" id="profileButton" type="button" aria-label="Настройки" title="Настройки">
+        <button class="icon-button profile-button" id="profileButton" type="button" aria-label="Настройки" title="Настройки" data-i18n-title="ui.settings" data-i18n-aria-label="ui.settings">
           <img id="profileButtonPhoto" alt="" hidden>
           <svg aria-hidden="true" viewBox="0 0 24 24">
             <path d="M10 3h4l.6 2.4 2 .9 2.3-.9 2 3.5-1.8 1.5v3.2l1.8 1.5-2 3.5-2.3-.9-2 .9L14 21h-4l-.6-2.4-2-.9-2.3.9-2-3.5 1.8-1.5v-3.2L3.1 8.9l2-3.5 2.3.9 2-.9Z"></path>
@@ -86,37 +88,37 @@
       </header>
 
       <div class="organizer-layout">
-      <nav class="organizer-nav" aria-label="Разделы Crest">
+      <nav class="organizer-nav" aria-label="Разделы Crest" data-i18n-aria-label="ui.crest_sections">
         <img class="organizer-rail-logo" src="crest-star.svg" alt="">
-        <button type="button" id="openRailSearch" title="Поиск"><span class="crest-nav-icon" aria-hidden="true"></span><span>Поиск</span></button>
-        <button type="button" data-organizer-page="calendar" aria-current="page" title="Календарь"><span class="crest-nav-icon" aria-hidden="true"></span><span>Календарь</span></button>
-        <button type="button" data-organizer-page="habits" title="Привычки"><span class="crest-nav-icon" aria-hidden="true"></span><span>Привычки</span></button>
-        <button type="button" data-organizer-page="analytics" title="Аналитика"><span class="crest-nav-icon" aria-hidden="true"></span><span>Аналитика</span></button>
-        <button type="button" id="openRailSettings" data-organizer-page="settings" title="Настройки"><span class="crest-nav-icon" aria-hidden="true"></span><span>Настройки</span></button>
-        <div class="organizer-rail-handle" id="organizerRailHandle" role="separator" aria-orientation="vertical" aria-label="Ширина панели" tabindex="0"></div>
+        <button type="button" id="openRailSearch" title="Поиск" data-i18n-title="ui.search"><span class="crest-nav-icon" aria-hidden="true"></span><span data-i18n="ui.search">Поиск</span></button>
+        <button type="button" data-organizer-page="calendar" aria-current="page" title="Календарь" data-i18n-title="ui.calendar"><span class="crest-nav-icon" aria-hidden="true"></span><span data-i18n="ui.calendar">Календарь</span></button>
+        <button type="button" data-organizer-page="habits" title="Привычки" data-i18n-title="ui.habits"><span class="crest-nav-icon" aria-hidden="true"></span><span data-i18n="ui.habits">Привычки</span></button>
+        <button type="button" data-organizer-page="analytics" title="Аналитика" data-i18n-title="ui.analytics"><span class="crest-nav-icon" aria-hidden="true"></span><span data-i18n="ui.analytics">Аналитика</span></button>
+        <button type="button" id="openRailSettings" data-organizer-page="settings" title="Настройки" data-i18n-title="ui.settings"><span class="crest-nav-icon" aria-hidden="true"></span><span data-i18n="ui.settings">Настройки</span></button>
+        <div class="organizer-rail-handle" id="organizerRailHandle" role="separator" aria-orientation="vertical" aria-label="Ширина панели" tabindex="0" data-i18n-aria-label="ui.sidebar_width"></div>
       </nav>
       <div class="organizer-pages">
       <div class="calendar-layout" id="planningSpace">
-        <nav class="calendar-rail" aria-label="Мои календари">
+        <nav class="calendar-rail" aria-label="Мои календари" data-i18n-aria-label="ui.my_calendars">
           <div class="calendar-tabs" id="calendarTabs"></div>
-          <button class="calendar-add-button" id="addCalendarButton" type="button" aria-label="Добавить календарь" title="Добавить календарь">
+          <button class="calendar-add-button" id="addCalendarButton" type="button" aria-label="Добавить календарь" title="Добавить календарь" data-i18n-title="ui.add_calendar" data-i18n-aria-label="ui.add_calendar">
             <svg aria-hidden="true" viewBox="0 0 24 24">
               <path d="M12 5v14M5 12h14"></path>
             </svg>
-            <span>Добавить</span>
+            <span data-i18n="ui.add">Добавить</span>
           </button>
         </nav>
 
-        <section class="calendar-panel" aria-label="Календарь">
+        <section class="calendar-panel" aria-label="Календарь" data-i18n-aria-label="ui.calendar">
           <div class="calendar-context">
             <div class="active-calendar-heading">
               <span class="active-calendar-icon" id="activeCalendarIcon" aria-hidden="true"></span>
               <div>
-                <p class="eyebrow" id="activeCalendarLabel">План на каждый день</p>
-                <h2 id="activeCalendarTitle">Дела</h2>
+                <p class="eyebrow" id="activeCalendarLabel" data-i18n="ui.a_plan_for_every_day">План на каждый день</p>
+                <h2 id="activeCalendarTitle" data-i18n="ui.tasks">Дела</h2>
               </div>
             </div>
-            <div class="streak-chip" aria-label="Серия">
+            <div class="streak-chip" aria-label="Серия" data-i18n-aria-label="ui.streak_578">
               <svg class="flame-icon streak-level-0" id="streakFlame" aria-hidden="true" viewBox="0 0 80 90">
                 <path class="flame-outer" d="M40 2 C39 25 72 38 69 60 A29 29 0 0 1 11 60 C10 43 29 31 25 15 L37 34 Q48 20 40 2Z"></path>
                 <path class="flame-inner" d="M40 48 Q55 65 53 73 A14 14 0 0 1 27 73 Q25 65 40 48Z"></path>
@@ -125,52 +127,52 @@
               <svg class="moon-icon" aria-hidden="true" viewBox="0 0 24 24">
                 <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
               </svg>
-              <span>Серия</span>
-              <strong id="topStreakScore">0 дней</strong>
+              <span data-i18n="ui.streak_578">Серия</span>
+              <strong id="topStreakScore" data-i18n="ui.days_579">0 дней</strong>
             </div>
           </div>
 
           <div class="planner-columns">
           <div class="planner-calendar">
           <label class="calendar-scale visually-hidden">
-            <span>Масштаб</span>
+            <span data-i18n="ui.scale">Масштаб</span>
             <select id="calendarScale">
-              <option value="day">День</option>
-              <option value="week">Неделя</option>
-              <option value="month" selected>Месяц</option>
-              <option value="quarter">Квартал</option>
-              <option value="year">Год</option>
-              <option value="years">Несколько лет</option>
+              <option value="day" data-i18n="ui.day_153">День</option>
+              <option value="week" data-i18n="ui.week_96">Неделя</option>
+              <option value="month" selected data-i18n="ui.month_97">Месяц</option>
+              <option value="quarter" data-i18n="ui.quarter_154">Квартал</option>
+              <option value="year" data-i18n="ui.year_98">Год</option>
+              <option value="years" data-i18n="ui.multiple_years">Несколько лет</option>
             </select>
           </label>
           <div class="month-toolbar">
-            <button class="icon-button month-arrow" id="previousMonth" type="button" aria-label="Предыдущий месяц" title="Предыдущий месяц">‹</button>
+            <button class="icon-button month-arrow" id="previousMonth" type="button" aria-label="Предыдущий месяц" title="Предыдущий месяц" data-i18n-title="ui.previous_month" data-i18n-aria-label="ui.previous_month">‹</button>
             <div class="month-copy">
-              <p>Выбери дату</p>
-              <h3><button id="monthTitle" type="button" aria-label="Выбрать масштаб и перейти к сегодняшнему дню">Июль 2026</button></h3>
+              <p data-i18n="ui.choose_a_date">Выбери дату</p>
+              <h3><button id="monthTitle" type="button" aria-label="Выбрать масштаб и перейти к сегодняшнему дню" data-i18n="ui.july" data-i18n-aria-label="ui.choose_the_calendar_scale_or_go_to">Июль 2026</button></h3>
             </div>
-            <button class="icon-button month-arrow" id="nextMonth" type="button" aria-label="Следующий месяц" title="Следующий месяц">›</button>
-            <button class="secondary-button compact-button today-button" id="todayButton" type="button">Сегодня</button>
+            <button class="icon-button month-arrow" id="nextMonth" type="button" aria-label="Следующий месяц" title="Следующий месяц" data-i18n-title="ui.next_month" data-i18n-aria-label="ui.next_month">›</button>
+            <button class="secondary-button compact-button today-button" id="todayButton" type="button" data-i18n="ui.today">Сегодня</button>
           </div>
-          <div class="calendar-period-tabs" role="group" aria-label="Масштаб календаря">
-            <button type="button" data-calendar-scale="day">День</button>
-            <button type="button" data-calendar-scale="week">Неделя</button>
-            <button type="button" data-calendar-scale="month" aria-pressed="true">Месяц</button>
+          <div class="calendar-period-tabs" role="group" aria-label="Масштаб календаря" data-i18n-aria-label="ui.calendar_scale">
+            <button type="button" data-calendar-scale="day" data-i18n="ui.day_153">День</button>
+            <button type="button" data-calendar-scale="week" data-i18n="ui.week_96">Неделя</button>
+            <button type="button" data-calendar-scale="month" aria-pressed="true" data-i18n="ui.month_97">Месяц</button>
           </div>
-          <section id="calendarSelection" class="calendar-selection" aria-label="Выбор дат" hidden>
-            <header><strong id="calendarSelectionTitle"></strong><button class="icon-button crest-dismiss" id="cancelCalendarSelection" type="button" aria-label="Отменить выбор дат" title="Отменить выбор дат"></button></header>
+          <section id="calendarSelection" class="calendar-selection" aria-label="Выбор дат" hidden data-i18n-aria-label="ui.date_selection">
+            <header><strong id="calendarSelectionTitle"></strong><button class="icon-button crest-dismiss" id="cancelCalendarSelection" type="button" aria-label="Отменить выбор дат" title="Отменить выбор дат" data-i18n-title="ui.cancel_date_selection" data-i18n-aria-label="ui.cancel_date_selection"></button></header>
             <p id="calendarSelectionDates" aria-live="polite"></p>
-            <button class="primary-button compact-button" id="confirmCalendarSelection" type="button">Подтвердить</button>
+            <button class="primary-button compact-button" id="confirmCalendarSelection" type="button" data-i18n="ui.confirm">Подтвердить</button>
           </section>
 
           <div class="weekdays" id="calendarWeekdays" aria-hidden="true">
-            <span>Пн</span>
-            <span>Вт</span>
-            <span>Ср</span>
-            <span>Чт</span>
-            <span>Пт</span>
-            <span>Сб</span>
-            <span>Вс</span>
+            <span data-i18n="ui.mon">Пн</span>
+            <span data-i18n="ui.tue">Вт</span>
+            <span data-i18n="ui.wed">Ср</span>
+            <span data-i18n="ui.thu">Чт</span>
+            <span data-i18n="ui.fri">Пт</span>
+            <span data-i18n="ui.sat">Сб</span>
+            <span data-i18n="ui.sun">Вс</span>
           </div>
           <div class="calendar-grid" id="calendarGrid"></div>
           </div>
@@ -187,70 +189,70 @@
     </main>
     <dialog class="organizer-dialog" id="organizerDialog" aria-labelledby="organizerDialogTitle"></dialog>
     <dialog class="organizer-dialog organizer-search" id="organizerSearch" aria-labelledby="organizerSearchTitle"></dialog>
-    <div class="schedule-task-actions calendar-date-actions" id="calendarDateActions" popover="manual" aria-label="Действия с датой">
-      <button type="button" data-date-action="range"><img src="assets/figma/date-range.svg" alt="">Выбрать период</button>
-      <button type="button" data-date-action="compare"><img src="assets/figma/date-compare.svg" alt="">Сравнить с другой датой</button>
-      <button type="button" data-date-action="rest"><img src="assets/figma/date-rest.svg" alt=""><span>Запланировать отдых</span></button>
+    <div class="schedule-task-actions calendar-date-actions" id="calendarDateActions" popover="manual" aria-label="Действия с датой" data-i18n-aria-label="ui.date_actions">
+      <button type="button" data-date-action="range"><img src="assets/figma/date-range.svg" alt=""><span data-i18n="ui.select_period">Выбрать период</span></button>
+      <button type="button" data-date-action="compare"><img src="assets/figma/date-compare.svg" alt=""><span data-i18n="ui.compare_with_another_date">Сравнить с другой датой</span></button>
+      <button type="button" data-date-action="rest"><img src="assets/figma/date-rest.svg" alt=""><span data-i18n="ui.plan_rest">Запланировать отдых</span></button>
     </div>
-    <div class="schedule-task-actions" id="taskActions" popover aria-label="Действия с задачей">
-      <button type="button" data-task-action="edit"><img src="assets/figma/task-edit.svg" alt="">Редактировать</button>
-      <button type="button" data-task-action="habit" hidden><img src="assets/figma/habit-info.svg" alt="">Записать результат</button>
-      <button type="button" data-task-action="move"><img src="assets/figma/task-move.svg" alt="">Перенести</button>
-      <button type="button" data-task-action="delete"><img src="assets/figma/task-delete.svg" alt="">Удалить</button>
+    <div class="schedule-task-actions" id="taskActions" popover aria-label="Действия с задачей" data-i18n-aria-label="ui.task_actions">
+      <button type="button" data-task-action="edit"><img src="assets/figma/task-edit.svg" alt=""><span data-i18n="ui.edit_134">Редактировать</span></button>
+      <button type="button" data-task-action="habit" hidden><img src="assets/figma/habit-info.svg" alt=""><span data-i18n="ui.log_result">Записать результат</span></button>
+      <button type="button" data-task-action="move"><img src="assets/figma/task-move.svg" alt=""><span data-i18n="ui.move">Перенести</span></button>
+      <button type="button" data-task-action="delete"><img src="assets/figma/task-delete.svg" alt=""><span data-i18n="ui.delete">Удалить</span></button>
     </div>
 
     <div class="profile-modal" id="profileModal" aria-hidden="true">
-      <button class="modal-backdrop" id="profileBackdrop" type="button" aria-label="Закрыть окно профиля"></button>
+      <button class="modal-backdrop" id="profileBackdrop" type="button" aria-label="Закрыть окно профиля" data-i18n-aria-label="ui.close_profile_window"></button>
       <section class="profile-panel" role="dialog" aria-modal="true" aria-labelledby="profileTitle">
         <div class="profile-header">
-          <button class="avatar" id="avatarButton" type="button" aria-label="Выбрать фото профиля" title="Выбрать фото">
+          <button class="avatar" id="avatarButton" type="button" aria-label="Выбрать фото профиля" title="Выбрать фото" data-i18n-title="ui.choose_photo" data-i18n-aria-label="ui.choose_profile_photo">
             <img id="profilePhoto" alt="">
             <span id="avatarFallback">A</span>
           </button>
           <input class="visually-hidden" id="photoInput" type="file" accept="image/*">
           <div>
-            <p class="eyebrow">Профиль</p>
-            <h2 id="profileTitle">Арман</h2>
+            <p class="eyebrow" data-i18n="ui.profile">Профиль</p>
+            <h2 id="profileTitle" data-i18n="ui.arman">Арман</h2>
             <div class="photo-actions" id="accountPhotoSettings">
-              <button class="text-button" id="changePhotoButton" type="button">Изменить фото</button>
-              <button class="text-button" id="fitPhotoButton" type="button">Подогнать фото</button>
+              <button class="text-button" id="changePhotoButton" type="button" data-i18n="ui.change_photo">Изменить фото</button>
+              <button class="text-button" id="fitPhotoButton" type="button" data-i18n="ui.fit_photo">Подогнать фото</button>
             </div>
           </div>
-          <button class="icon-button close-button" id="closeProfile" type="button" aria-label="Закрыть профиль" title="Закрыть">×</button>
+          <button class="icon-button close-button" id="closeProfile" type="button" aria-label="Закрыть профиль" title="Закрыть" data-i18n-title="ui.close" data-i18n-aria-label="ui.close_profile">×</button>
         </div>
 
-        <div class="profile-tabs" role="tablist" aria-label="Разделы профиля">
-          <button class="profile-tab is-active" type="button" role="tab" data-profile-tab="overview" aria-selected="true">Обзор</button>
-          <button class="profile-tab" type="button" role="tab" data-profile-tab="goals" aria-selected="false">Цели</button>
-          <button class="profile-tab" type="button" role="tab" data-profile-tab="reminders" aria-selected="false">Напоминания</button>
-          <button class="profile-tab" type="button" role="tab" data-profile-tab="settings" aria-selected="false">Настройки</button>
+        <div class="profile-tabs" role="tablist" aria-label="Разделы профиля" data-i18n-aria-label="ui.profile_sections">
+          <button class="profile-tab is-active" type="button" role="tab" data-profile-tab="overview" aria-selected="true" data-i18n="ui.overview">Обзор</button>
+          <button class="profile-tab" type="button" role="tab" data-profile-tab="goals" aria-selected="false" data-i18n="ui.goals">Цели</button>
+          <button class="profile-tab" type="button" role="tab" data-profile-tab="reminders" aria-selected="false" data-i18n="ui.reminders">Напоминания</button>
+          <button class="profile-tab" type="button" role="tab" data-profile-tab="settings" aria-selected="false" data-i18n="ui.settings">Настройки</button>
         </div>
 
         <div class="profile-content">
           <div class="profile-page is-active" data-profile-page="overview">
-            <section class="profile-section results-section" aria-label="Мои результаты">
+            <section class="profile-section results-section" aria-label="Мои результаты" data-i18n-aria-label="ui.my_results">
               <div class="section-title-row">
                 <div>
-                  <p class="eyebrow">Последние 30 дней</p>
-                  <h3>Результаты</h3>
+                  <p class="eyebrow" data-i18n="ui.last_days">Последние 30 дней</p>
+                  <h3 data-i18n="ui.results_605">Результаты</h3>
                 </div>
               </div>
               <div class="progress-strip">
                 <div class="progress-item">
-                  <span>Привычки</span>
+                  <span data-i18n="ui.habits">Привычки</span>
                   <strong id="habitScore">0%</strong>
                 </div>
                 <div class="progress-item">
-                  <span>Дела</span>
+                  <span data-i18n="ui.tasks">Дела</span>
                   <strong id="workScore">0%</strong>
                 </div>
                 <div class="progress-item">
-                  <span>Спорт</span>
+                  <span data-i18n="ui.sport">Спорт</span>
                   <strong id="sportScore">0/0</strong>
                 </div>
                 <div class="progress-item">
-                  <span>Серия</span>
-                  <strong id="streakScore">0 дней</strong>
+                  <span data-i18n="ui.streak_578">Серия</span>
+                  <strong id="streakScore" data-i18n="ui.days_579">0 дней</strong>
                 </div>
               </div>
             </section>
@@ -258,8 +260,8 @@
             <section class="profile-section profile-calendar-summary" aria-labelledby="profileCalendarTitle">
               <div class="section-title-row">
                 <div>
-                  <p class="eyebrow">Пространства</p>
-                  <h3 id="profileCalendarTitle">Мои календари</h3>
+                  <p class="eyebrow" data-i18n="ui.workspaces">Пространства</p>
+                  <h3 id="profileCalendarTitle" data-i18n="ui.my_calendars">Мои календари</h3>
                 </div>
               </div>
               <div class="profile-calendar-list" id="profileCalendarSummary"></div>
@@ -267,18 +269,18 @@
           </div>
 
           <div class="profile-page" data-profile-page="goals" hidden>
-            <section class="profile-section" aria-label="Мои цели">
+            <section class="profile-section" aria-label="Мои цели" data-i18n-aria-label="ui.my_goals">
               <div class="section-title-row">
                 <div>
-                  <p class="eyebrow">Направление</p>
-                  <h3>Мои цели</h3>
+                  <p class="eyebrow" data-i18n="ui.area">Направление</p>
+                  <h3 data-i18n="ui.my_goals">Мои цели</h3>
                 </div>
               </div>
               <div class="goal-band editable-goals" id="goalBand"></div>
               <div class="goal-add-row">
-                <input id="newGoalKicker" type="text" autocomplete="off" placeholder="Категория">
-                <input id="newGoalTitle" type="text" autocomplete="off" placeholder="Новая цель">
-                <button class="secondary-button" id="addGoalButton" type="button">Добавить</button>
+                <input id="newGoalKicker" type="text" autocomplete="off" placeholder="Категория" data-i18n-placeholder="ui.category">
+                <input id="newGoalTitle" type="text" autocomplete="off" placeholder="Новая цель" data-i18n-placeholder="ui.new_goal">
+                <button class="secondary-button" id="addGoalButton" type="button" data-i18n="ui.add">Добавить</button>
               </div>
             </section>
           </div>
@@ -286,98 +288,98 @@
           <div class="profile-page" data-profile-page="reminders" hidden>
             <section id="reminderPreferences">
               <label class="settings-row" for="reminderToggle">
-                <span class="settings-row-copy"><strong>Уведомления на этом устройстве</strong><small id="reminderPermission"></small></span>
+                <span class="settings-row-copy"><strong data-i18n="ui.notifications_on_this_device">Уведомления на этом устройстве</strong><small id="reminderPermission"></small></span>
                 <input class="settings-switch" id="reminderToggle" type="checkbox" role="switch" aria-describedby="reminderPermission">
               </label>
               <div class="settings-form reminder-grid">
                 <label for="morningTimeInput">
-                  <span>Первое напоминание</span>
+                  <span data-i18n="ui.first_reminder">Первое напоминание</span>
                   <input id="morningTimeInput" type="time" value="10:00">
                 </label>
                 <label for="eveningTimeInput">
-                  <span>Второе напоминание</span>
+                  <span data-i18n="ui.second_reminder">Второе напоминание</span>
                   <input id="eveningTimeInput" type="time" value="16:00">
                 </label>
               </div>
               <div class="reminder-meta">
-                <span>Часовой пояс</span>
+                <span data-i18n="ui.time_zone">Часовой пояс</span>
                 <strong id="reminderTimezone">Europe/Moscow</strong>
               </div>
               <label class="settings-form reminder-privacy" for="notificationPrivacyInput">
-                <span>Текст на экране блокировки</span>
+                <span data-i18n="ui.lock_screen_text">Текст на экране блокировки</span>
                 <select id="notificationPrivacyInput">
-                  <option value="neutral">Без названий задач</option>
-                  <option value="detailed">Показывать названия</option>
+                  <option value="neutral" data-i18n="ui.hide_task_names">Без названий задач</option>
+                  <option value="detailed" data-i18n="ui.show_task_names">Показывать названия</option>
                 </select>
               </label>
               <div class="reminder-actions">
-                <button class="secondary-button" id="refreshTimezoneButton" type="button">По времени устройства</button>
-                <button class="secondary-button" id="testNotificationButton" type="button">Проверить уведомление</button>
+                <button class="secondary-button" id="refreshTimezoneButton" type="button" data-i18n="ui.use_device_time_zone">По времени устройства</button>
+                <button class="secondary-button" id="testNotificationButton" type="button" data-i18n="ui.test_notification">Проверить уведомление</button>
               </div>
-              <p class="reminder-status" id="reminderStatus" role="status">Включи напоминания один раз на каждом устройстве.</p>
+              <p class="reminder-status" id="reminderStatus" role="status" data-i18n="ui.enable_reminders_once_on_each_device">Включи напоминания один раз на каждом устройстве.</p>
             </section>
           </div>
 
           <div class="profile-page" data-profile-page="settings" hidden>
             <section class="profile-section">
-              <h3>Безопасность и данные</h3>
+              <h3 data-i18n="ui.security_and_data">Безопасность и данные</h3>
               <div class="organizer-form">
-                <label class="inline-choice"><input type="checkbox" id="hapticToggle">Тактильная отдача</label>
+                <label class="inline-choice"><input type="checkbox" id="hapticToggle"><span data-i18n="ui.haptics_449">Тактильная отдача</span></label>
                 <div class="organizer-form-actions">
-                  <button class="secondary-button" id="registerPasskey" type="button" hidden>Добавить ключ доступа</button>
-                  <button class="secondary-button" id="signOutOthers" type="button" hidden>Выйти на других устройствах</button>
-                  <button class="secondary-button" id="showOrganizerDevices" type="button" hidden>Устройства</button>
-                  <button class="secondary-button" id="showOrganizerAgents" type="button" hidden>Интеграции</button>
-                  <button class="secondary-button" id="showOrganizerBackups" type="button">Резервные копии</button>
-                  <button class="secondary-button" id="exportOrganizerCsv" type="button">Экспорт CSV</button>
-                  <button class="secondary-button" id="printOrganizerAnalytics" type="button">Печать аналитики</button>
+                  <button class="secondary-button" id="registerPasskey" type="button" hidden data-i18n="ui.add_passkey_616">Добавить ключ доступа</button>
+                  <button class="secondary-button" id="signOutOthers" type="button" hidden data-i18n="ui.sign_out_on_other_devices">Выйти на других устройствах</button>
+                  <button class="secondary-button" id="showOrganizerDevices" type="button" hidden data-i18n="ui.devices">Устройства</button>
+                  <button class="secondary-button" id="showOrganizerAgents" type="button" hidden data-i18n="ui.integrations">Интеграции</button>
+                  <button class="secondary-button" id="showOrganizerBackups" type="button" data-i18n="ui.backups_618">Резервные копии</button>
+                  <button class="secondary-button" id="exportOrganizerCsv" type="button" data-i18n="ui.export_csv">Экспорт CSV</button>
+                  <button class="secondary-button" id="printOrganizerAnalytics" type="button" data-i18n="ui.print_analytics">Печать аналитики</button>
                 </div>
                 <p id="organizerSettingsStatus" role="status" hidden></p>
-                <label>Автоблокировка<select id="screenLockSetting">
-                  <option value="0">Выключена</option><option value="-1">При каждом открытии</option>
-                  <option value="1">Через 1 минуту</option><option value="5">Через 5 минут</option>
-                  <option value="15">Через 15 минут</option><option value="30">Через 30 минут</option>
+                <label><span data-i18n="ui.auto_lock_621">Автоблокировка</span><select id="screenLockSetting">
+                  <option value="0" data-i18n="ui.off">Выключена</option><option value="-1" data-i18n="ui.every_time_crest_opens">При каждом открытии</option>
+                  <option value="1" data-i18n="ui.after_minute">Через 1 минуту</option><option value="5" data-i18n="ui.after_minutes">Через 5 минут</option>
+                  <option value="15" data-i18n="ui.after_minutes_411">Через 15 минут</option><option value="30" data-i18n="ui.after_minutes_412">Через 30 минут</option>
                 </select></label>
               </div>
             </section>
             <section class="profile-section theme-section" aria-labelledby="themeTitle">
               <div class="section-title-row">
                 <div>
-                  <p class="eyebrow">Внешний вид</p>
-                  <h3 id="themeTitle">Тема</h3>
+                  <p class="eyebrow" data-i18n="ui.appearance_622">Внешний вид</p>
+                  <h3 id="themeTitle" data-i18n="ui.theme_447">Тема</h3>
                 </div>
               </div>
-              <div class="theme-switcher" role="group" aria-label="Тема оформления">
+              <div class="theme-switcher" role="group" aria-label="Тема оформления" data-i18n-aria-label="ui.appearance_theme">
                 <button class="theme-option is-active" type="button" data-theme-choice="light" aria-pressed="true">
                   <span class="theme-swatch light-swatch" aria-hidden="true"></span>
-                  <strong>Светлая</strong>
+                  <strong data-i18n="ui.light">Светлая</strong>
                 </button>
                 <button class="theme-option" type="button" data-theme-choice="dark" aria-pressed="false">
                   <span class="theme-swatch dark-swatch" aria-hidden="true"></span>
-                  <strong>Тёмная</strong>
+                  <strong data-i18n="ui.dark">Тёмная</strong>
                 </button>
                 <button class="theme-option" type="button" data-theme-choice="system" aria-pressed="false">
                   <span class="theme-swatch system-swatch" aria-hidden="true"></span>
-                  <strong>Системная</strong>
+                  <strong data-i18n="ui.system">Системная</strong>
                 </button>
               </div>
-              <div class="accent-options" role="group" aria-label="Акцентный цвет">
-                <button type="button" data-accent-choice="blue" aria-label="Синий" title="Синий" aria-pressed="true"></button>
-                <button type="button" data-accent-choice="gold" aria-label="Золотой" title="Золотой" aria-pressed="false"></button>
-                <button type="button" data-accent-choice="pink" aria-label="Розовый" title="Розовый" aria-pressed="false"></button>
-                <button type="button" data-accent-choice="sky" aria-label="Голубой" title="Голубой" aria-pressed="false"></button>
-                <button type="button" data-accent-choice="red" aria-label="Красный" title="Красный" aria-pressed="false"></button>
-                <button type="button" data-accent-choice="green" aria-label="Зелёный" title="Зелёный" aria-pressed="false"></button>
+              <div class="accent-options" role="group" aria-label="Акцентный цвет" data-i18n-aria-label="ui.accent_color">
+                <button type="button" data-accent-choice="blue" aria-label="Синий" title="Синий" aria-pressed="true" data-i18n-title="ui.blue" data-i18n-aria-label="ui.blue"></button>
+                <button type="button" data-accent-choice="gold" aria-label="Золотой" title="Золотой" aria-pressed="false" data-i18n-title="ui.gold" data-i18n-aria-label="ui.gold"></button>
+                <button type="button" data-accent-choice="pink" aria-label="Розовый" title="Розовый" aria-pressed="false" data-i18n-title="ui.pink" data-i18n-aria-label="ui.pink"></button>
+                <button type="button" data-accent-choice="sky" aria-label="Голубой" title="Голубой" aria-pressed="false" data-i18n-title="ui.sky_blue" data-i18n-aria-label="ui.sky_blue"></button>
+                <button type="button" data-accent-choice="red" aria-label="Красный" title="Красный" aria-pressed="false" data-i18n-title="ui.red" data-i18n-aria-label="ui.red"></button>
+                <button type="button" data-accent-choice="green" aria-label="Зелёный" title="Зелёный" aria-pressed="false" data-i18n-title="ui.green" data-i18n-aria-label="ui.green"></button>
               </div>
             </section>
 
             <section class="settings-managed-panel" id="calendarPreferences" aria-labelledby="calendarSettingsTitle">
               <div class="section-title-row">
                 <div>
-                  <p class="eyebrow">Организация</p>
-                  <h3 id="calendarSettingsTitle">Календари</h3>
+                  <p class="eyebrow" data-i18n="ui.organization">Организация</p>
+                  <h3 id="calendarSettingsTitle" data-i18n="ui.calendars">Календари</h3>
                 </div>
-                <button class="secondary-button compact-button" id="settingsAddCalendarButton" type="button">Добавить</button>
+                <button class="secondary-button compact-button" id="settingsAddCalendarButton" type="button" data-i18n="ui.add">Добавить</button>
               </div>
               <div class="calendar-settings-list" id="calendarSettingsList"></div>
             </section>
@@ -385,8 +387,8 @@
             <section class="settings-managed-panel" id="typePreferences" aria-labelledby="taskTypesTitle">
               <div class="section-title-row">
                 <div>
-                  <p class="eyebrow">Классификация</p>
-                  <h3 id="taskTypesTitle">Типы записей</h3>
+                  <p class="eyebrow" data-i18n="ui.classification">Классификация</p>
+                  <h3 id="taskTypesTitle" data-i18n="ui.entry_categories">Типы записей</h3>
                 </div>
               </div>
               <div class="task-type-settings-list" id="taskTypeSettingsList"></div>
@@ -395,14 +397,14 @@
             <section id="accountPreferences" aria-labelledby="accountTitle">
               <div class="section-title-row">
                 <div>
-                  <p class="eyebrow">Аккаунт</p>
-                  <h3 id="accountTitle">Синхронизация</h3>
+                  <p class="eyebrow" data-i18n="ui.account">Аккаунт</p>
+                  <h3 id="accountTitle" data-i18n="ui.sync">Синхронизация</h3>
                 </div>
-                <span class="sync-badge">Автоматически</span>
+                <span class="sync-badge" data-i18n="ui.automatic">Автоматически</span>
               </div>
               <div class="account-fields">
                 <label for="profileNameInput">
-                  <span>Имя пользователя</span>
+                  <span data-i18n="ui.display_name">Имя пользователя</span>
                   <input id="profileNameInput" type="text" autocomplete="name" maxlength="40">
                 </label>
                 <div class="account-email">
@@ -411,12 +413,12 @@
                 </div>
               </div>
               <div class="account-actions">
-                <button class="primary-button" id="saveProfileName" type="button">Сохранить имя</button>
-                <button class="secondary-button" id="syncNowButton" type="button">Синхронизировать</button>
-                <button class="text-button logout-button" id="logoutButton" type="button">Выйти</button>
-                <button class="text-button logout-button delete-device-data-button" id="deleteDeviceDataButton" type="button">Выйти и удалить данные с этого устройства</button>
+                <button class="primary-button" id="saveProfileName" type="button" data-i18n="ui.save_name">Сохранить имя</button>
+                <button class="secondary-button" id="syncNowButton" type="button" data-i18n="ui.sync_630">Синхронизировать</button>
+                <button class="text-button logout-button" id="logoutButton" type="button" data-i18n="ui.sign_out_631">Выйти</button>
+                <button class="text-button logout-button delete-device-data-button" id="deleteDeviceDataButton" type="button" data-i18n="ui.sign_out_and_remove_data_from_this">Выйти и удалить данные с этого устройства</button>
               </div>
-              <p class="sync-status" id="syncStatus">Проверяем подключение к аккаунту...</p>
+              <p class="sync-status" id="syncStatus" data-i18n="ui.checking_your_account_connection">Проверяем подключение к аккаунту...</p>
             </section>
           </div>
         </div>
@@ -424,73 +426,73 @@
     </div>
 
     <div class="day-modal" id="dayModal" aria-hidden="true">
-      <button class="modal-backdrop" id="modalBackdrop" type="button" aria-label="Закрыть окно"></button>
+      <button class="modal-backdrop" id="modalBackdrop" type="button" aria-label="Закрыть окно" data-i18n-aria-label="ui.close_window"></button>
       <section class="day-panel" aria-labelledby="selectedDate">
         <div class="day-header">
           <div class="selected-day-date" id="selectedDayDateLabel">
             <strong id="selectedDayNumber">4</strong>
             <div>
-              <p class="eyebrow" id="selectedCalendarName">Дела</p>
-              <h2 id="selectedDate">июля 2026</h2>
-              <span id="selectedWeekday">Суббота</span>
+              <p class="eyebrow" id="selectedCalendarName" data-i18n="ui.tasks">Дела</p>
+              <h2 id="selectedDate" data-i18n="ui.july_635">июля 2026</h2>
+              <span id="selectedWeekday" data-i18n="ui.saturday">Суббота</span>
             </div>
           </div>
           <div class="day-actions">
-            <button class="secondary-button compact-button" id="editDayButton" type="button" hidden>Изменить</button>
-            <span class="load-pill not-started" id="loadPill">Не начато</span>
-            <button class="icon-button close-button" id="closeDay" type="button" aria-label="Закрыть день" title="Закрыть">×</button>
+            <button class="secondary-button compact-button" id="editDayButton" type="button" hidden data-i18n="ui.edit">Изменить</button>
+            <span class="load-pill not-started" id="loadPill" data-i18n="ui.not_started">Не начато</span>
+            <button class="icon-button close-button" id="closeDay" type="button" aria-label="Закрыть день" title="Закрыть" data-i18n-title="ui.close" data-i18n-aria-label="ui.close_day">×</button>
           </div>
         </div>
 
         <div class="focus-line" hidden>
-          <span>Фокус</span>
-          <strong id="dayFocus">Запуск системы</strong>
+          <span data-i18n="ui.focus">Фокус</span>
+          <strong id="dayFocus" data-i18n="ui.system_launch">Запуск системы</strong>
         </div>
 
         <div class="task-list" id="taskList"></div>
         <section class="rest-banner" id="restBanner" aria-labelledby="restHeading" hidden>
           <svg class="rest-illustration" aria-hidden="true" viewBox="0 0 160 110"><ellipse cx="80" cy="53" rx="59" ry="48" fill="currentColor" opacity=".05"/><path d="M82 15C51 15 40 39 47 57c9 24 47 28 68 3-28-4-43-23-33-45Z M27 10v10m-5-5h10M123 15v14m-7-7h14m13 16v9m-5-4.5h10M4 83h152M24 96h112M49 108h62" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          <div class="rest-banner-copy"><h3 id="restHeading">Приятного отдыха!</h3><span id="restDayIndex"></span></div>
-          <button class="text-button" id="manageRestButton" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7h8m6 0h4M3 17h4m6 0h8"/><circle cx="14" cy="7" r="3"/><circle cx="10" cy="17" r="3"/></svg>Управление отдыхом</button>
+          <div class="rest-banner-copy"><h3 id="restHeading" data-i18n="ui.enjoy_your_rest">Приятного отдыха!</h3><span id="restDayIndex"></span></div>
+          <button class="text-button" id="manageRestButton" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7h8m6 0h4M3 17h4m6 0h8"/><circle cx="14" cy="7" r="3"/><circle cx="10" cy="17" r="3"/></svg><span data-i18n="ui.manage_rest">Управление отдыхом</span></button>
         </section>
-        <button class="add-task-button" id="addTaskButton" type="button" aria-label="Добавить задачу" title="Добавить задачу"><span aria-hidden="true">+</span><span class="add-task-label">Добавить задачу</span></button>
+        <button class="add-task-button" id="addTaskButton" type="button" aria-label="Добавить задачу" title="Добавить задачу" data-i18n-title="ui.add_task" data-i18n-aria-label="ui.add_task"><span aria-hidden="true">+</span><span class="add-task-label" data-i18n="ui.add_task">Добавить задачу</span></button>
 
         <details class="schedule-details" hidden>
-          <summary>Заметка дня и энергия</summary>
+          <summary data-i18n="ui.daily_note_and_energy">Заметка дня и энергия</summary>
           <div class="notes-area">
-          <label for="energyRange">Энергия: <strong id="energyValue">5</strong>/10</label>
+          <label for="energyRange"><span data-i18n="ui.energy">Энергия:</span> <strong id="energyValue">5</strong>/10</label>
           <input id="energyRange" type="range" min="1" max="10" value="5">
-          <label for="dayNotes">Заметки</label>
-          <textarea id="dayNotes" rows="5" autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true" placeholder="Что получилось, что мешало, что перенести?"></textarea>
+          <label for="dayNotes" data-i18n="ui.notes">Заметки</label>
+          <textarea id="dayNotes" rows="5" autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true" placeholder="Что получилось, что мешало, что перенести?" data-i18n-placeholder="ui.what_went_well_what_got_in_the"></textarea>
           </div>
         </details>
       </section>
     </div>
 
     <div class="task-modal" id="taskModal" aria-hidden="true" inert>
-      <button class="modal-backdrop" id="taskModalBackdrop" type="button" aria-label="Закрыть редактор задачи"></button>
+      <button class="modal-backdrop" id="taskModalBackdrop" type="button" aria-label="Закрыть редактор задачи" data-i18n-aria-label="ui.close_task_editor"></button>
       <section class="task-panel" role="dialog" aria-modal="true" aria-labelledby="taskEditorTitle">
         <div class="task-editor-header">
           <div>
-            <p class="eyebrow" id="taskEditorEyebrow">Задача</p>
-            <h2 id="taskEditorTitle" tabindex="-1">Изменить задачу</h2>
+            <p class="eyebrow" id="taskEditorEyebrow" data-i18n="ui.task_270">Задача</p>
+            <h2 id="taskEditorTitle" tabindex="-1" data-i18n="ui.edit_task_647">Изменить задачу</h2>
           </div>
-          <button class="icon-button close-button crest-dismiss" id="closeTaskEditor" type="button" aria-label="Закрыть редактор" title="Закрыть"></button>
+          <button class="icon-button close-button crest-dismiss" id="closeTaskEditor" type="button" aria-label="Закрыть редактор" title="Закрыть" data-i18n-title="ui.close" data-i18n-aria-label="ui.close_editor"></button>
         </div>
         <div class="task-form">
           <label for="taskTitleInput">
-            <span id="taskTitleLabel">Название</span>
-            <input id="taskTitleInput" type="text" autocomplete="off" placeholder="Введите название">
+            <span id="taskTitleLabel" data-i18n="ui.name">Название</span>
+            <input id="taskTitleInput" type="text" autocomplete="off" placeholder="Введите название" data-i18n-placeholder="ui.enter_a_name">
           </label>
           <div class="task-type-field">
-            <span>Категория</span>
+            <span data-i18n="ui.category">Категория</span>
             <span class="task-type-control">
-              <select id="taskTypeInput" aria-label="Тип записи"></select>
-              <button class="icon-button add-type-button" id="addTaskTypeButton" type="button" aria-label="Добавить тип" title="Добавить свой тип">+</button>
+              <select id="taskTypeInput" aria-label="Тип записи" data-i18n-aria-label="ui.entry_type"></select>
+              <button class="icon-button add-type-button" id="addTaskTypeButton" type="button" aria-label="Добавить тип" title="Добавить свой тип" data-i18n-title="ui.add_a_custom_category" data-i18n-aria-label="ui.add_category">+</button>
             </span>
           </div>
           <label for="taskDateInput">
-            <span id="taskDateLabel">Дата</span>
+            <span id="taskDateLabel" data-i18n="ui.date">Дата</span>
             <span class="crest-date-field">
               <input id="taskDateInput" type="date" min="1000-01-01" max="9999-12-31" required>
               <span aria-hidden="true" class="crest-date-display"></span>
@@ -499,77 +501,77 @@
           <p id="taskDateError" role="alert" hidden></p>
           <div class="task-conflict" id="habitMoveConflict" hidden>
             <p id="habitMoveMessage" role="status"></p>
-            <button class="secondary-button compact-button" id="confirmHabitMove" type="button">Подтвердить перенос</button>
+            <button class="secondary-button compact-button" id="confirmHabitMove" type="button" data-i18n="ui.confirm_move">Подтвердить перенос</button>
           </div>
-          <span class="task-time-label" aria-hidden="true">Начало / конец</span>
+          <span class="task-time-label" aria-hidden="true" data-i18n="ui.start_end">Начало / конец</span>
           <div class="task-time-fields">
-            <label for="taskStartInput"><span>Начало</span><input id="taskStartInput" type="time"></label>
-            <label for="taskEndInput"><span>Окончание</span><input id="taskEndInput" type="time"></label>
+            <label for="taskStartInput"><span data-i18n="ui.start">Начало</span><input id="taskStartInput" type="time"></label>
+            <label for="taskEndInput"><span data-i18n="ui.end">Окончание</span><input id="taskEndInput" type="time"></label>
           </div>
           <div class="task-conflict" id="taskConflict" hidden>
             <p id="taskConflictMessage" role="status"></p>
             <div class="task-conflict-actions">
               <button class="secondary-button compact-button" id="useSuggestedTime" type="button"></button>
-              <button class="secondary-button compact-button" id="keepConflictingTime" type="button">Сохранить как есть</button>
+              <button class="secondary-button compact-button" id="keepConflictingTime" type="button" data-i18n="ui.save_as_is">Сохранить как есть</button>
             </div>
           </div>
           <label for="taskMetaInput">
-            <span>Описание</span>
-            <textarea id="taskMetaInput" rows="2" placeholder="Необязательно"></textarea>
+            <span data-i18n="ui.description">Описание</span>
+            <textarea id="taskMetaInput" rows="2" placeholder="Необязательно" data-i18n-placeholder="ui.optional"></textarea>
           </label>
           <div class="task-challenge-block">
             <label class="task-challenge" for="taskChallengeInput">
               <img class="task-challenge-icon" src="assets/figma/challenge-switch.svg" alt="">
-              <span>Задача на преодоление<small>Не хочу выполнять, но считаю необходимым.</small></span>
+              <span><span data-i18n="ui.challenge_task">Задача на преодоление</span><small data-i18n="ui.i_would_rather_not_do_it_but">Не хочу выполнять, но считаю необходимым.</small></span>
               <input id="taskChallengeInput" type="checkbox" class="settings-switch" role="switch" aria-describedby="taskChallengeNote">
             </label>
             <aside class="task-challenge-note" id="taskChallengeNote" hidden>
-              <strong>Сохраняйте баланс</strong>
-              <p>Задачи на преодоление помогают развивать дисциплину. Однако чрезмерная нагрузка может привести к эмоциональному истощению и выгоранию. Увеличивайте нагрузку постепенно и оставляйте достаточно времени для восстановления.</p>
+              <strong data-i18n="ui.keep_a_balance">Сохраняйте баланс</strong>
+              <p data-i18n="ui.challenge_tasks_can_build_discipline_but_taking">Задачи на преодоление помогают развивать дисциплину. Однако чрезмерная нагрузка может привести к эмоциональному истощению и выгоранию. Увеличивайте нагрузку постепенно и оставляйте достаточно времени для восстановления.</p>
             </aside>
           </div>
           <div class="new-task-type" id="newTaskTypeEditor" hidden>
-            <input id="newTaskTypeName" type="text" maxlength="24" autocomplete="off" placeholder="Название нового типа">
-            <button class="secondary-button compact-button" id="saveTaskTypeButton" type="button">Добавить</button>
+            <input id="newTaskTypeName" type="text" maxlength="24" autocomplete="off" placeholder="Название нового типа" data-i18n-placeholder="ui.new_category_name">
+            <button class="secondary-button compact-button" id="saveTaskTypeButton" type="button" data-i18n="ui.add">Добавить</button>
           </div>
         </div>
         <div class="task-editor-actions">
-          <button class="primary-button" id="saveTaskButton" type="button">Сохранить изменения</button>
-          <button class="danger-button" id="deleteTaskButton" type="button">Удалить задачу</button>
+          <button class="primary-button" id="saveTaskButton" type="button" data-i18n="ui.save_changes">Сохранить изменения</button>
+          <button class="danger-button" id="deleteTaskButton" type="button" data-i18n="ui.delete_task">Удалить задачу</button>
         </div>
       </section>
     </div>
 
     <div class="calendar-editor-modal" id="calendarEditorModal" aria-hidden="true">
-      <button class="modal-backdrop" id="calendarEditorBackdrop" type="button" aria-label="Закрыть редактор календаря"></button>
+      <button class="modal-backdrop" id="calendarEditorBackdrop" type="button" aria-label="Закрыть редактор календаря" data-i18n-aria-label="ui.close_calendar_editor"></button>
       <section class="calendar-editor-panel" role="dialog" aria-modal="true" aria-labelledby="calendarEditorTitle">
         <div class="task-editor-header">
           <div>
-            <p class="eyebrow">Пространство</p>
-            <h2 id="calendarEditorTitle">Новый календарь</h2>
+            <p class="eyebrow" data-i18n="ui.workspace">Пространство</p>
+            <h2 id="calendarEditorTitle" data-i18n="ui.new_calendar">Новый календарь</h2>
           </div>
-          <button class="icon-button close-button" id="closeCalendarEditor" type="button" aria-label="Закрыть редактор" title="Закрыть">×</button>
+          <button class="icon-button close-button" id="closeCalendarEditor" type="button" aria-label="Закрыть редактор" title="Закрыть" data-i18n-title="ui.close" data-i18n-aria-label="ui.close_editor">×</button>
         </div>
         <div class="calendar-editor-form">
           <label for="calendarNameInput">
-            <span>Название</span>
-            <input id="calendarNameInput" type="text" maxlength="24" autocomplete="off" placeholder="Например, Учёба">
+            <span data-i18n="ui.name">Название</span>
+            <input id="calendarNameInput" type="text" maxlength="24" autocomplete="off" placeholder="Например, Учёба" data-i18n-placeholder="ui.for_example_study">
           </label>
           <fieldset>
-            <legend>Иконка</legend>
+            <legend data-i18n="ui.icon">Иконка</legend>
             <div class="calendar-icon-options" id="calendarIconOptions">
-              <button type="button" data-calendar-icon="list" aria-label="Список"></button>
-              <button type="button" data-calendar-icon="repeat" aria-label="Повторение"></button>
-              <button type="button" data-calendar-icon="sport" aria-label="Спорт"></button>
-              <button type="button" data-calendar-icon="study" aria-label="Учёба"></button>
-              <button type="button" data-calendar-icon="target" aria-label="Цель"></button>
-              <button type="button" data-calendar-icon="calendar" aria-label="Календарь"></button>
+              <button type="button" data-calendar-icon="list" aria-label="Список" data-i18n-aria-label="ui.list"></button>
+              <button type="button" data-calendar-icon="repeat" aria-label="Повторение" data-i18n-aria-label="ui.repeat"></button>
+              <button type="button" data-calendar-icon="sport" aria-label="Спорт" data-i18n-aria-label="ui.sport"></button>
+              <button type="button" data-calendar-icon="study" aria-label="Учёба" data-i18n-aria-label="ui.study"></button>
+              <button type="button" data-calendar-icon="target" aria-label="Цель" data-i18n-aria-label="ui.goal"></button>
+              <button type="button" data-calendar-icon="calendar" aria-label="Календарь" data-i18n-aria-label="ui.calendar"></button>
             </div>
           </fieldset>
         </div>
         <div class="task-editor-actions">
-          <button class="primary-button" id="saveCalendarButton" type="button">Создать календарь</button>
-          <button class="danger-button" id="deleteCalendarButton" type="button" hidden>Удалить календарь</button>
+          <button class="primary-button" id="saveCalendarButton" type="button" data-i18n="ui.create_calendar">Создать календарь</button>
+          <button class="danger-button" id="deleteCalendarButton" type="button" hidden data-i18n="ui.delete_calendar">Удалить календарь</button>
         </div>
       </section>
     </div>
@@ -578,8 +580,8 @@
 
     <script src="vendor/supabase-2.110.3.js?v=30"></script>
     <script src="supabase/functions/_shared/organizer.js?v=2.0-dev.22"></script>
-    <script src="settings.js?v=2.0-dev.23"></script>
-    <script src="progress-sync.js?v=6"></script>
-    <script src="script.js?v=2.0-dev.23"></script>
+    <script src="settings.js?v=2.0-dev.25"></script>
+    <script src="progress-sync.js?v=7"></script>
+    <script src="script.js?v=2.0-dev.25"></script>
   </body>
 </html>

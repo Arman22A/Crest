@@ -1,4 +1,6 @@
 (function () {
+  const i18n = window.CrestI18n;
+  const { t } = i18n;
   const planStartDate = new Date(2026, 6, 4);
   const planEndDate = new Date(2026, 7, 4);
   const legacyStorageKey = "month-progress-v1";
@@ -21,11 +23,10 @@
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, experimental: { passkey: true } }
   });
 
-  const weekdayNames = ["Воскресенье", "Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота"];
-  const monthNames = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
-  const calendarMonthNames = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
   let sharedProgressText = localStorage.getItem(storageKey);
   const state = readStoredState(storageKey, sharedProgressText);
+  i18n.set(state.uiLanguage);
+  i18n.applyStatic(document);
   if (typeof state.useStarterTemplate !== "boolean") state.useStarterTemplate = false;
   const progressSync = window.CrestProgressSync;
   let currentSession = null;
@@ -249,9 +250,9 @@
   previousMonthButton.addEventListener("click", () => changeCalendarPeriod(-1));
   nextMonthButton.addEventListener("click", () => changeCalendarPeriod(1));
   monthTitle.onclick = () => {
-    showOrganizerDialog("Масштаб календаря", `<div class="organizer-form">${[...calendarScaleInput.options].map((option) =>
+    showOrganizerDialog(t("ui.calendar_scale"), `<div class="organizer-form">${[...calendarScaleInput.options].map((option) =>
       `<button class="secondary-button" type="button" data-scale-choice="${option.value}" aria-pressed="${option.value === calendarScale}">${option.textContent}</button>`
-    ).join("")}<button class="secondary-button" type="button" data-go-today>Сегодня</button></div>`);
+    ).join("")}<button class="secondary-button" type="button" data-go-today>${t("ui.today")}</button></div>`);
     organizerDialog.querySelectorAll("[data-scale-choice]").forEach((button) => {
       button.onclick = () => { organizerDialog.close(); setCalendarScale(button.dataset.scaleChoice); };
     });
@@ -336,6 +337,13 @@
   const settings = window.CrestSettings.mount(settingsSpace, {
     state, localPreview, escapeHtml, authClient, account: () => !screenLocked && currentSession,
     setTheme: (theme) => applyTheme(theme, { save: true }), setAccent: (accent) => applyAccent(accent, { save: true }),
+    setLanguage: (language) => {
+      state.uiLanguage = i18n.normalize(language);
+      const currentLanguage = i18n.language();
+      renderSyncedProgress();
+      if (currentLanguage === i18n.language()) settings.refreshLanguage();
+      saveState();
+    },
     setHaptics: (enabled) => {
       state.haptics = enabled;
       state.hapticsUpdatedAt = new Date().toISOString();
@@ -388,22 +396,22 @@
       unlockOrganizerScreen(data.session);
       await activateSession(data.session);
     } catch {
-      setAuthStatus("Не удалось войти с ключом доступа. Можно войти с паролем.", "error");
+      setAuthStatus(t("ui.could_not_sign_in_with_a_passkey"), "error");
     } finally { setAuthBusy(false); }
   };
   document.querySelector("#registerPasskey").onclick = async () => {
     if (!currentSession) return;
     try {
       const { error } = await authClient.auth.registerPasskey();
-      showOrganizerSettingsStatus(error ? "Ключ доступа недоступен или создание отменено." : "Ключ доступа добавлен.");
-    } catch { showOrganizerSettingsStatus("Не удалось создать ключ доступа."); }
+      showOrganizerSettingsStatus(error ? t("ui.passkey_creation_was_cancelled_or_is_unavailable") : t("ui.passkey_added"));
+    } catch { showOrganizerSettingsStatus(t("ui.could_not_create_a_passkey")); }
   };
   document.querySelector("#signOutOthers").onclick = async () => {
-    if (!currentSession || !window.confirm("Выйти из Crest на всех остальных устройствах?")) return;
+    if (!currentSession || !window.confirm(t("ui.sign_out_of_crest_on_all_other"))) return;
     try {
       const { error } = await authClient.auth.signOut({ scope: "others" });
-      showOrganizerSettingsStatus(error ? "Не удалось завершить остальные сеансы." : "Остальные сеансы завершены.");
-    } catch { showOrganizerSettingsStatus("Не удалось завершить остальные сеансы."); }
+      showOrganizerSettingsStatus(error ? t("ui.could_not_end_the_other_sessions") : t("ui.other_sessions_ended"));
+    } catch { showOrganizerSettingsStatus(t("ui.could_not_end_the_other_sessions")); }
   };
   reminderToggle.addEventListener("change", handleReminderToggle);
   morningTimeInput.addEventListener("change", saveReminderSettings);
@@ -507,17 +515,17 @@
   async function initializeAuth() {
     const { data, error } = await authClient.auth.getSession();
     if (error) {
-      showSignedOut("Не удалось проверить аккаунт. Проверь интернет и попробуй снова.", "error");
+      showSignedOut(t("ui.could_not_verify_your_account_check_your"), "error");
     } else if (data.session) {
       activateSession(data.session);
     } else {
-      showSignedOut("Войди, чтобы открыть свой календарь.");
+      showSignedOut(t("ui.sign_in_to_open_your_calendar"));
     }
 
     authClient.auth.onAuthStateChange((event, session) => {
       currentSession = session;
       if (event === "SIGNED_OUT") {
-        showSignedOut("Ты вышел из аккаунта.");
+        showSignedOut(t("ui.you_signed_out"));
         return;
       }
       if (!session) return;
@@ -581,7 +589,7 @@
     const metadataName = String(user?.user_metadata?.display_name || "").trim();
     if (metadataName) return metadataName.slice(0, 40);
     const emailName = String(user?.email || "").split("@")[0].trim();
-    return (emailName || "Пользователь").slice(0, 40);
+    return (emailName || t("ui.user")).slice(0, 40);
   }
 
   function showSignedOut(message, type) {
@@ -604,14 +612,14 @@
 
   function showAuthMode() {
     loginForm.hidden = false;
-    setAuthStatus("Войди, чтобы продолжить с любого устройства.");
+    setAuthStatus(t("ui.sign_in_to_continue_on_any_device"));
     loginEmail.focus();
   }
 
   async function loginAccount(event) {
     event.preventDefault();
     setAuthBusy(true);
-    setAuthStatus("Входим в аккаунт...");
+    setAuthStatus(t("ui.signing_in"));
     const { data, error } = await authClient.auth.signInWithPassword({
       email: loginEmail.value.trim(),
       password: loginPassword.value
@@ -623,19 +631,19 @@
     }
     unlockOrganizerScreen(data.session);
     loginPassword.value = "";
-    setAuthStatus("Аккаунт открыт. Загружаем календарь...", "ok");
+    setAuthStatus(t("ui.signed_in_loading_your_calendar"), "ok");
     activateSession(data.session);
   }
 
   async function logoutAccount() {
     logoutButton.disabled = true;
     deleteDeviceDataButton.disabled = true;
-    setSyncStatus("Выходим из аккаунта...", "busy");
+    setSyncStatus(t("ui.signing_out"), "busy");
     try {
       captureActiveNotesDraft();
       const synced = await pushCloudState({ forLogout: true });
       if (!synced) {
-        setSyncStatus("Последние изменения не попали в облако, но останутся на этом устройстве.", "error");
+        setSyncStatus(t("ui.your_latest_changes_are_not_in_the"), "error");
       }
       await revokeDeviceNotification({ strict: false });
       const { error } = await authClient.auth.signOut({ scope: "local" });
@@ -643,7 +651,7 @@
       localStorage.removeItem(activeUserStorageKey);
       window.location.reload();
     } catch {
-      setSyncStatus("Не получилось выйти. Проверь интернет и повтори.", "error");
+      setSyncStatus(t("ui.could_not_sign_out_check_your_connection"), "error");
       logoutButton.disabled = false;
       deleteDeviceDataButton.disabled = false;
     }
@@ -653,17 +661,17 @@
     const userId = currentSession?.user?.id;
     if (!userId) return;
     const confirmed = window.confirm(
-      "Удалить календарь, заметки, фото и настройки только с этого устройства? Сначала Crest сохранит всё в облако."
+      t("ui.remove_the_calendar_notes_photo_and_settings")
     );
     if (!confirmed) return;
 
     logoutButton.disabled = true;
     deleteDeviceDataButton.disabled = true;
-    setSyncStatus("Сначала сохраняю все изменения в облако...", "busy");
+    setSyncStatus(t("ui.saving_all_changes_to_the_cloud_first"), "busy");
     captureActiveNotesDraft();
     const synced = await pushCloudState({ forLogout: true });
     if (!synced) {
-      setSyncStatus("Удаление остановлено: не удалось безопасно сохранить данные в облако.", "error");
+      setSyncStatus(t("ui.removal_stopped_could_not_safely_save_your"), "error");
       logoutButton.disabled = false;
       deleteDeviceDataButton.disabled = false;
       return;
@@ -671,7 +679,7 @@
 
     const notificationsRevoked = await revokeDeviceNotification({ strict: true });
     if (!notificationsRevoked) {
-      setSyncStatus("Удаление остановлено: не удалось отозвать уведомления этого устройства.", "error");
+      setSyncStatus(t("ui.removal_stopped_could_not_revoke_notifications_for"), "error");
       logoutButton.disabled = false;
       deleteDeviceDataButton.disabled = false;
       return;
@@ -679,7 +687,7 @@
 
     const { error } = await authClient.auth.signOut({ scope: "local" });
     if (error) {
-      setSyncStatus("Удаление остановлено: сессия аккаунта не закрылась.", "error");
+      setSyncStatus(t("ui.removal_stopped_could_not_end_the_account"), "error");
       logoutButton.disabled = false;
       deleteDeviceDataButton.disabled = false;
       return;
@@ -739,21 +747,21 @@
   async function saveProfileName() {
     const name = profileNameInput.value.trim();
     if (name.length < 2) {
-      setSyncStatus("Имя должно содержать хотя бы 2 символа.", "error");
+      setSyncStatus(t("ui.your_name_must_contain_at_least_characters"), "error");
       return;
     }
     saveProfileNameButton.disabled = true;
     const { error } = await authClient.auth.updateUser({ data: { display_name: name } });
     saveProfileNameButton.disabled = false;
     if (error) {
-      setSyncStatus("Не удалось сохранить имя. Проверь интернет.", "error");
+      setSyncStatus(t("ui.could_not_save_your_name_check_your"), "error");
       return;
     }
     state.profileName = name.slice(0, 40);
     state.profileUpdatedAt = new Date().toISOString();
     saveState();
     renderProfilePhoto();
-    setSyncStatus("Имя сохранено и будет видно на всех устройствах.", "ok");
+    setSyncStatus(t("ui.name_saved_it_will_appear_on_all"), "ok");
   }
 
   function setAuthBusy(busy) {
@@ -769,13 +777,13 @@
 
   function authErrorMessage(error) {
     const message = String(error?.message || "").toLowerCase();
-    if (message.includes("rate limit")) return "Слишком много писем отправлено за короткое время. Подожди около часа и попробуй снова.";
-    if (message.includes("invalid login credentials")) return "Неверный email или пароль.";
-    if (message.includes("email not confirmed")) return "Сначала подтверди email по ссылке из письма.";
-    if (message.includes("already registered") || message.includes("already been registered")) return "Этот email уже зарегистрирован. Перейди во вкладку «Войти».";
-    if (message.includes("password")) return "Пароль должен содержать не менее 8 символов.";
-    if (message.includes("email")) return "Проверь правильность email.";
-    return "Не удалось выполнить действие. Проверь интернет и попробуй снова.";
+    if (message.includes("rate limit")) return t("ui.too_many_emails_were_sent_wait_about");
+    if (message.includes("invalid login credentials")) return t("ui.incorrect_email_or_password");
+    if (message.includes("email not confirmed")) return t("ui.confirm_your_email_using_the_link_in");
+    if (message.includes("already registered") || message.includes("already been registered")) return t("ui.this_email_is_already_registered_use_the");
+    if (message.includes("password")) return t("ui.your_password_must_contain_at_least_characters");
+    if (message.includes("email")) return t("ui.check_your_email_address");
+    return t("ui.could_not_complete_the_action_check_your");
   }
 
   function buildPlannedDays() {
@@ -1467,14 +1475,14 @@
     const start = nextFreeScheduleStart(interval, occupied);
     taskConflict.hidden = false;
     taskConflictMessage.textContent = start === null
-      ? "Время пересекается с другой задачей. В этот день свободного интервала нет."
-      : "Время пересекается с другой задачей.";
+      ? t("ui.this_time_overlaps_another_task_there_is")
+      : t("ui.this_time_overlaps_another_task");
     useSuggestedTime.hidden = start === null;
     if (start === null) return;
     const clock = (minutes) =>
       `${String(Math.floor(minutes / 60) % 24).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
     const end = start + interval.end - interval.start;
-    useSuggestedTime.textContent = `Выбрать ${clock(start)}–${clock(end)}`;
+    useSuggestedTime.textContent = t("ui.choose", { p0: clock(start), p1: clock(end) });
     useSuggestedTime.onclick = () => {
       taskStartInput.value = clock(start);
       taskEndInput.value = clock(end);
@@ -1578,14 +1586,14 @@
       button.setAttribute("aria-pressed", String(active));
       button.setAttribute(
         "aria-label",
-        active ? `Настроить календарь ${calendar.name}` : `Открыть календарь ${calendar.name}`
+        active ? t("ui.manage_the_calendar", { p0: calendarName(calendar) }) : t("ui.open_the_calendar", { p0: calendarName(calendar) })
       );
-      button.title = active ? "Нажмите, чтобы изменить или удалить календарь" : `Открыть ${calendar.name}`;
+      button.title = active ? t("ui.edit_or_delete_this_calendar") : t("ui.open", { p0: calendarName(calendar) });
       const streak = calculateCalendarStreak(calendar.id);
       button.innerHTML = `
         ${calendarIconSvg(calendar.icon)}
-        <span class="calendar-tab-name">${escapeHtml(calendar.name)}</span>
-        <span class="calendar-tab-streak" aria-label="Серия: ${streak} ${dayWord(streak)}">
+        <span class="calendar-tab-name">${escapeHtml(calendarName(calendar))}</span>
+        <span class="calendar-tab-streak" aria-label="${t("ui.streak", { p2: streak, p3: dayWord(streak) })}">
           ${streakFlameSvg(streak)}
           <strong>${streak}</strong>
         </span>
@@ -1602,8 +1610,8 @@
 
     activeCalendarIcon.innerHTML = calendarIconSvg(current.icon);
     activeCalendarIcon.style.setProperty("--calendar-color", current.color);
-    activeCalendarTitle.textContent = current.name;
-    activeCalendarLabel.textContent = current.description || "Личный календарь";
+    activeCalendarTitle.textContent = calendarName(current);
+    activeCalendarLabel.textContent = calendarDescription(current);
     document.documentElement.style.setProperty("--calendar-accent", current.color);
     renderProfileCalendarSummary();
 
@@ -1645,7 +1653,7 @@
       row.style.setProperty("--calendar-color", calendar.color);
       row.innerHTML = `
         <span class="profile-calendar-row-icon">${calendarIconSvg(calendar.icon)}</span>
-        <span><strong>${escapeHtml(calendar.name)}</strong><small>${done} из ${day.tasks.length} сегодня</small></span>
+        <span><strong>${escapeHtml(calendarName(calendar))}</strong><small>${t("ui.of_today", { p2: done, p3: day.tasks.length })}</small></span>
         <span class="profile-calendar-row-count">${day.tasks.length - done}</span>
       `;
       row.addEventListener("click", () => {
@@ -1696,10 +1704,10 @@
       row.innerHTML = `
         <span class="calendar-settings-icon">${calendarIconSvg(calendar.icon)}</span>
         <span class="calendar-settings-copy">
-          <strong>${escapeHtml(calendar.name)}</strong>
-          <small>${calendar.system ? "Основной календарь" : "Пользовательский календарь"}</small>
+          <strong>${escapeHtml(calendarName(calendar))}</strong>
+          <small>${calendar.system ? t("ui.default_calendar") : t("ui.custom_calendar")}</small>
         </span>
-        <button class="icon-button calendar-edit-button" type="button" aria-label="Изменить календарь ${escapeAttribute(calendar.name)}" title="Изменить">
+        <button class="icon-button calendar-edit-button" type="button" aria-label="${t("ui.edit_the_calendar", { p3: escapeAttribute(calendarName(calendar)) })}" title="${t("ui.edit")}">
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z"></path></svg>
         </button>
       `;
@@ -1712,9 +1720,9 @@
     const calendar = calendarId ? calendarById(calendarId) : null;
     editingCalendarId = calendar ? calendar.id : null;
     selectedCalendarIcon = calendar?.icon || "calendar";
-    calendarEditorTitle.textContent = calendar ? "Настроить календарь" : "Новый календарь";
+    calendarEditorTitle.textContent = calendar ? t("ui.manage_calendar") : t("ui.new_calendar");
     calendarNameInput.value = calendar?.name || "";
-    saveCalendarButton.textContent = calendar ? "Сохранить" : "Создать календарь";
+    saveCalendarButton.textContent = calendar ? t("ui.save") : t("ui.create_calendar");
     deleteCalendarButton.hidden = !calendar || calendar.system;
     calendarIconOptions.querySelectorAll("[data-calendar-icon]").forEach((button) => {
       button.innerHTML = calendarIconSvg(button.dataset.calendarIcon);
@@ -1784,7 +1792,7 @@
   function deleteCalendarFromEditor() {
     const calendar = calendars().find((item) => item.id === editingCalendarId);
     if (!calendar || calendar.system) return;
-    if (!window.confirm(`Удалить календарь «${calendar.name}» и все его записи?`)) return;
+    if (!window.confirm(t("ui.delete_and_all_its_entries", { p0: calendarName(calendar) }))) return;
     state.calendars = calendars().filter((item) => item.id !== calendar.id);
     delete state.calendarData[calendar.id];
     const timestamp = new Date().toISOString();
@@ -1813,9 +1821,9 @@
     monthTitle.textContent = title;
     calendarGrid.dataset.scale = calendarScale;
     calendarWeekdays.hidden = calendarScale !== "month" && calendarScale !== "week";
-    const periodLabel = { day: "день", week: "неделя", month: "месяц", quarter: "квартал", year: "год", years: "период" };
-    const previousLabel = calendarScale === "week" ? "Предыдущая неделя" : `Предыдущий ${periodLabel[calendarScale]}`;
-    const nextLabel = calendarScale === "week" ? "Следующая неделя" : `Следующий ${periodLabel[calendarScale]}`;
+    const periodLabel = { day: t("ui.day"), week: t("ui.week"), month: t("ui.month"), quarter: t("ui.quarter"), year: t("ui.year"), years: t("ui.period") };
+    const previousLabel = calendarScale === "week" ? t("ui.previous_week") : t("ui.previous", { p0: periodLabel[calendarScale] });
+    const nextLabel = calendarScale === "week" ? t("ui.next_week") : t("ui.next", { p0: periodLabel[calendarScale] });
     previousMonthButton.setAttribute("aria-label", previousLabel);
     previousMonthButton.title = previousLabel;
     nextMonthButton.setAttribute("aria-label", nextLabel);
@@ -1849,7 +1857,7 @@
         button.setAttribute("aria-expanded", "false");
       }
       if (day.key === formatKey(today)) button.setAttribute("aria-current", "date");
-      button.setAttribute("aria-label", `${formatDate(day.date)}, ${weekdayNames[day.date.getDay()]}, ${status.label}`);
+      button.setAttribute("aria-label", `${formatDate(day.date)}, ${weekdayLabel(day.date)}, ${status.label}`);
       button.innerHTML = `
         <span class="day-number">
           ${status.ratio === null ? "" : `<svg class="day-progress-ring" viewBox="0 0 40 40" aria-hidden="true">
@@ -1902,7 +1910,7 @@
       new Date(start.getFullYear(), start.getMonth(), start.getDate() + index));
     if (scale === "day") {
       result.dates = [anchor];
-      result.title = `${formatDate(anchor)} ${year}`;
+      result.title = formatFullDate(anchor);
     } else if (scale === "week") {
       const start = new Date(year, month, date - mondayIndex(anchor));
       result.dates = days(start, 7);
@@ -1910,12 +1918,13 @@
       const firstLabel = start.getFullYear() !== end.getFullYear()
         ? `${formatDate(start)} ${start.getFullYear()}`
         : start.getMonth() !== end.getMonth() ? formatDate(start) : start.getDate();
-      result.title = `${firstLabel}–${formatDate(end)} ${end.getFullYear()}`;
+      result.title = i18n.language() === "en" ? `${formatDate(start)} – ${formatFullDate(end)}`
+        : `${firstLabel}–${formatDate(end)} ${end.getFullYear()}`;
     } else if (scale === "month") {
       const start = new Date(year, month, 1);
       result.dates = days(start, new Date(year, month + 1, 0).getDate());
       result.offset = mondayIndex(start);
-      result.title = `${calendarMonthNames[month]} ${year}`;
+      result.title = `${monthLabel(start)} ${year}`;
     } else if (scale === "years") {
       const firstYear = 1000 + Math.floor((year - 1000) / 5) * 5;
       result.periods = Array.from({ length: 5 }, (_, index) => {
@@ -1928,9 +1937,10 @@
       const firstMonth = scale === "quarter" ? quarter * 3 : 0;
       result.periods = Array.from({ length: scale === "quarter" ? 3 : 12 }, (_, index) => {
         const itemMonth = firstMonth + index;
-        return { date: new Date(year, itemMonth, 1), label: calendarMonthNames[itemMonth], scale: "month" };
+        const date = new Date(year, itemMonth, 1);
+        return { date, label: monthLabel(date), scale: "month" };
       });
-      result.title = scale === "quarter" ? `${quarter + 1}-й квартал ${year}` : String(year);
+      result.title = scale === "quarter" ? t("ui.q", { p0: quarter + 1, p1: year }) : String(year);
     }
     return result;
   }
@@ -2316,8 +2326,8 @@
   function renderProfilePhoto() {
     const photo = state.profilePhoto;
     const hasPhoto = Boolean(photo);
-    const name = state.profileName || (currentSession ? accountDisplayName(currentSession.user) : "Пользователь");
-    profileTitle.textContent = "Настройки";
+    const name = state.profileName || (currentSession ? accountDisplayName(currentSession.user) : t("ui.user"));
+    profileTitle.textContent = t("ui.settings");
     profileNameInput.value = name;
     avatarFallback.textContent = name.trim().charAt(0).toUpperCase() || "C";
     profilePhoto.src = hasPhoto ? photo : "";
@@ -2414,18 +2424,19 @@
     const day = effectiveDay(sourceDay);
     const entry = ensureEntry(sourceDay.key);
     const status = dayStatus(day, entry);
-    selectedWeekday.textContent = weekdayNames[sourceDay.date.getDay()];
+    selectedWeekday.textContent = weekdayLabel(sourceDay.date);
     selectedDayNumber.textContent = sourceDay.date.getDate();
-    const year = sourceDay.date.getFullYear() !== today.getFullYear() ? ` ${sourceDay.date.getFullYear()}` : "";
-    selectedDate.textContent = `${formatDate(sourceDay.date)}${year}, ${weekdayNames[sourceDay.date.getDay()].toLocaleLowerCase("ru")}`;
-    selectedCalendarName.textContent = activeCalendar().name;
+    const dateLabel = sourceDay.date.getFullYear() !== today.getFullYear() ? formatFullDate(sourceDay.date) : formatDate(sourceDay.date);
+    selectedDate.textContent = `${dateLabel}, ${i18n.date(sourceDay.date, { weekday: "long" })}`;
+    selectedCalendarName.textContent = calendarName(activeCalendar());
     loadPill.textContent = status.label;
     loadPill.className = `load-pill ${status.kind}`;
-    dayFocus.textContent = day.focus;
-    editDayButton.textContent = isEditingDay ? "Готово" : "Изменить";
+    dayFocus.textContent = day.focus === "Без фокуса" && !calendarStore(activeCalendar().id).dayPlans[sourceDay.key]?.focus
+      ? t("ui.no_focus_set") : day.focus;
+    editDayButton.textContent = isEditingDay ? t("ui.done") : t("ui.edit");
     dayFocus.contentEditable = isEditingDay ? "true" : "false";
     dayFocus.classList.toggle("is-editable", isEditingDay);
-    dayFocus.setAttribute("aria-label", isEditingDay ? "Изменить фокус дня" : "Фокус дня");
+    dayFocus.setAttribute("aria-label", isEditingDay ? t("ui.edit_daily_focus") : t("ui.daily_focus"));
     addTaskButton.hidden = false;
     energyRange.value = entry.energy;
     energyRange.disabled = false;
@@ -2442,7 +2453,7 @@
     if (rest) {
       const count = organizer.periodKeys(rest.start, rest.end).length;
       const dayNumber = organizer.periodKeys(rest.start, selectedKey).length;
-      document.querySelector("#restDayIndex").textContent = `День ${dayNumber} из ${count}`;
+      document.querySelector("#restDayIndex").textContent = t("ui.day_of", { p0: dayNumber, p1: count });
       document.querySelector("#manageRestButton").onclick = () => manageRest(rest);
     }
 
@@ -2450,7 +2461,7 @@
     if (!rows.length && !rest) {
       const empty = document.createElement("p");
       empty.className = "schedule-empty";
-      empty.textContent = "На этот день задач нет";
+      empty.textContent = t("ui.no_tasks_for_this_day");
       taskList.appendChild(empty);
     }
     const orderedTasks = rows.map((item) => ({ ...item, ...taskScheduleTime(item.task) }))
@@ -2461,15 +2472,15 @@
       row.className = `task-row ${done ? "done" : ""} ${isEditingDay ? "is-editable" : ""}`;
       row.style.setProperty("--task-type-color", type.color);
       row.innerHTML = `
-        <span class="schedule-time">${start ? `<time>${start}</time>` : "Без времени"}${end ? `<time>${end}</time>` : ""}</span>
-        <button class="task-content-button" type="button" aria-haspopup="true" aria-label="Действия с задачей ${escapeAttribute(task.title)}">
+        <span class="schedule-time">${start ? `<time>${start}</time>` : t("ui.no_time_set")}${end ? `<time>${end}</time>` : ""}</span>
+        <button class="task-content-button" type="button" aria-haspopup="true" aria-label="${t("ui.actions_for", { p2: escapeAttribute(task.title) })}">
           <span class="task-title-line">
-            <span class="task-title">${escapeHtml(task.title)}${task.challenge ? ' <span class="task-challenge-tag" role="img" aria-label="Преодоление" title="Преодоление"></span>' : ""}</span>
-            <span class="task-type-badge">${escapeHtml(type.name)}</span>
+            <span class="task-title">${escapeHtml(task.title)}${task.challenge ? " <span class=\"task-challenge-tag\" role=\"img\" aria-label=\"" + t("ui.challenge") + "\" title=\"" + t("ui.challenge") + "\"></span>" : ""}</span>
+            <span class="task-type-badge">${escapeHtml(categoryName(type))}</span>
           </span>
           <span class="task-meta">${escapeHtml(task.meta)}</span>
         </button>
-        <button class="check-button" type="button" aria-pressed="${done}" aria-label="${done ? "Снять отметку" : "Выполнить задачу"}: ${escapeAttribute(task.title)}"></button>
+        <button class="check-button" type="button" aria-pressed="${done}" aria-label="${done ? t("ui.mark_incomplete") : t("ui.complete_task")}: ${escapeAttribute(task.title)}"></button>
       `;
       row.querySelector(".check-button").addEventListener("click", () => {
         haptic();
@@ -2698,7 +2709,7 @@
   function showOrganizerDialog(title, body) {
     organizerDialog.classList.remove("organizer-editor-screen");
     organizerDialog.innerHTML = `<form method="dialog" class="organizer-dialog-head">
-      <h2 id="organizerDialogTitle">${escapeHtml(title)}</h2><button class="icon-button crest-dismiss" aria-label="Закрыть" title="Закрыть"></button></form>${body}`;
+      <h2 id="organizerDialogTitle">${escapeHtml(title)}</h2><button class="icon-button crest-dismiss" aria-label="${t("ui.close")}" title="${t("ui.close")}"></button></form>${body}`;
     if (!organizerDialog.open) organizerDialog.showModal();
   }
 
@@ -2709,18 +2720,18 @@
       renderHabitHistory(habit);
       return;
     }
-    habitSpace.innerHTML = `<header class="organizer-section-head"><h2>Привычки</h2>
-      <button class="icon-button crest-add" type="button" data-new-habit aria-label="Добавить привычку" title="Добавить привычку"></button></header>
+    habitSpace.innerHTML = `<header class="organizer-section-head"><h2>${t("ui.habits")}</h2>
+      <button class="icon-button crest-add" type="button" data-new-habit aria-label="${t("ui.add_habit")}" title="${t("ui.add_habit")}"></button></header>
       <div class="habit-cards"></div>`;
     habitSpace.querySelector("[data-new-habit]").onclick = () => openHabitSettings(null);
     const cards = habitSpace.querySelector(".habit-cards");
     const visible = habits.filter((item) => !item.archivedAt);
-    if (!visible.length) cards.textContent = "Пока нет привычек";
+    if (!visible.length) cards.textContent = t("ui.no_habits_yet");
     for (const item of visible) {
       const card = document.createElement("article");
       card.className = "organizer-habit-card";
       card.innerHTML = `<button class="habit-open" type="button">${escapeHtml(item.name)}</button>
-        <button class="icon-button habit-info" type="button" aria-label="Информация о привычке ${escapeAttribute(item.name)}" title="Информация о привычке"></button>`;
+        <button class="icon-button habit-info" type="button" aria-label="${t("ui.details_for", { p1: escapeAttribute(item.name) })}" title="${t("ui.habit_details")}"></button>`;
       card.querySelector(".habit-open").onclick = () => {
         openedHabitId = item.id;
         habitHistoryDate = formatKey(today);
@@ -2739,18 +2750,18 @@
     const week = analyticsKeys("week", current);
     const weekTotals = organizer.habitTotals(habit, week, (item, key) => habitValue(item, key), 7, current);
     const label = calendarPeriod(dayForKey(habitHistoryDate).date, habitHistoryScale).title;
-    habitSpace.innerHTML = `<button class="settings-back" data-habits-back>‹ Все привычки</button>
+    habitSpace.innerHTML = `<button class="settings-back" data-habits-back>${t("ui.all_habits")}</button>
       <header class="organizer-section-head"><h2>${escapeHtml(habit.name)}</h2>
-      <button class="icon-button habit-info" data-habit-settings aria-label="Информация о привычке" title="Информация о привычке"></button></header>
-      <div class="habit-metrics"><span><strong>${habitTotalLabel(history, false)}</strong> ${history.units ? "всего" : "выполнений"}</span>
-      <span><strong>${habitTotalLabel(weekTotals, true)}</strong> за неделю${weekTotals.provisional ? " · в процессе" : ""}</span></div>
+      <button class="icon-button habit-info" data-habit-settings aria-label="${t("ui.habit_details")}" title="${t("ui.habit_details")}"></button></header>
+      <div class="habit-metrics"><span><strong>${habitTotalLabel(history, false)}</strong> ${history.units ? t("ui.total") : t("ui.completions")}</span>
+      <span><strong>${habitTotalLabel(weekTotals, true)}</strong> ${t("ui.this_week", { p4: weekTotals.provisional ? t("ui.in_progress") : "" })}</span></div>
       <div class="habit-period-head"><strong>${escapeHtml(label)}</strong>
-        <button class="icon-button month-arrow" data-habit-prev aria-label="Предыдущий период">‹</button>
-        <button class="icon-button month-arrow" data-habit-next aria-label="Следующий период">›</button></div>
-      <div class="calendar-period-tabs" role="group" aria-label="Масштаб истории привычки">
-        ${[["week","Неделя"],["month","Месяц"],["year","Год"]].map(([value, name]) =>
+        <button class="icon-button month-arrow" data-habit-prev aria-label="${t("ui.previous_period")}">‹</button>
+        <button class="icon-button month-arrow" data-habit-next aria-label="${t("ui.next_period")}">›</button></div>
+      <div class="calendar-period-tabs" role="group" aria-label="${t("ui.habit_history_scale")}">
+        ${[["week",t("ui.week_96")],["month",t("ui.month_97")],["year",t("ui.year_98")]].map(([value, name]) =>
           `<button data-habit-scale="${value}" aria-pressed="${habitHistoryScale === value}">${name}</button>`).join("")}</div>
-      <div class="habit-history-weekdays" aria-hidden="true">${["Пн","Вт","Ср","Чт","Пт","Сб","Вс"].map((item) => `<span>${item}</span>`).join("")}</div>
+      <div class="habit-history-weekdays" aria-hidden="true">${[t("ui.mon"),t("ui.tue"),t("ui.wed"),t("ui.thu"),t("ui.fri"),t("ui.sat"),t("ui.sun")].map((item) => `<span>${item}</span>`).join("")}</div>
       <div class="habit-history-grid"></div>`;
     habitSpace.querySelector("[data-habits-back]").onclick = () => { openedHabitId = null; renderHabits(); };
     habitSpace.querySelector("[data-habit-settings]").onclick = () => openHabitInfo(habit);
@@ -2768,17 +2779,17 @@
       const value = future ? 0 : habitValue(habit, key);
       button.type = "button";
       button.textContent = habitHistoryScale === "year" ? key.slice(5).replace("-", "/") : Number(key.slice(-2));
-      button.setAttribute("aria-label", future ? `${key}: будущая дата` : `${key}: ${value}`);
+      button.setAttribute("aria-label", future ? t("ui.future_date", { p0: key }) : `${key}: ${value}`);
       button.setAttribute("aria-pressed", String(Boolean(rule && value >= rule.amount)));
       button.disabled = future || !rule || (habit.archivedAt && key >= habit.archivedAt);
-      if (future) button.title = "Будущую дату нельзя отметить заранее";
+      if (future) button.title = t("ui.future_dates_cannot_be_marked_in_advance");
       button.onclick = () => openHabitMark(habit, key, rule, value);
       grid.appendChild(button);
     }
   }
 
   function habitTotalLabel(totals, withTarget) {
-    const suffix = { fact: " вып.", minutes: " мин", count: " раз" };
+    const suffix = { fact: t("ui.done_113"), minutes: t("ui.min"), count: t("ui.reps") };
     if (totals.units) return totals.units.map(({ unit, actual, target }) =>
       `${actual}${withTarget && target ? "/" + target : ""}${suffix[unit] || ""}`).join(" · ");
     return withTarget ? `${totals.actual}/${totals.target || "—"}` : totals.actual;
@@ -2808,10 +2819,10 @@
       return;
     }
     showOrganizerDialog(habit.name, `<form class="organizer-form" data-habit-mark>
-      <label>${rule.unit === "minutes" ? "Минуты" : rule.unit === "count" ? "Количество" : "Выполнено"}
+      <label>${rule.unit === "minutes" ? t("ui.minutes") : rule.unit === "count" ? t("ui.count") : t("ui.completed")}
       <input name="amount" type="number" min="0" max="${rule.unit === "fact" ? 1 : 10000}" value="${value}" required></label>
-      <div class="organizer-form-actions"><button class="primary-button">Сохранить</button>
-      ${manual ? '<button class="secondary-button" type="button" data-schedule-habit>Добавить в расписание</button>' : ""}</div></form>`);
+      <div class="organizer-form-actions"><button class="primary-button">${t("ui.save")}</button>
+      ${manual ? "<button class=\"secondary-button\" type=\"button\" data-schedule-habit>" + t("ui.add_to_schedule") + "</button>" : ""}</div></form>`);
     const form = organizerDialog.querySelector("[data-habit-mark]");
     form.onsubmit = (event) => {
       event.preventDefault();
@@ -2832,22 +2843,22 @@
 
   function habitFrequencyLabel(rule) {
     const frequency = {
-      daily: "Ежедневно", weekly: `${rule.every} раз в неделю`, monthly: `${rule.every} раз в месяц`,
-      interval: `Интервал: ${rule.every} дн.`,
-      weekdays: (rule.days || []).map((day) => ["Пн","Вт","Ср","Чт","Пт","Сб","Вс"][day]).join(", ")
+      daily: t("ui.daily"), weekly: t("ui.times_a_week", { p0: rule.every }), monthly: t("ui.times_a_month", { p0: rule.every }),
+      interval: t("ui.interval_days", { p0: rule.every }),
+      weekdays: (rule.days || []).map((day) => [t("ui.mon"),t("ui.tue"),t("ui.wed"),t("ui.thu"),t("ui.fri"),t("ui.sat"),t("ui.sun")][day]).join(", ")
     };
     return frequency[rule.frequency];
   }
 
   function openHabitInfo(habit) {
     const rule = organizer.habitRule(habit, formatKey(today)) || habit.versions.at(-1);
-    const measure = { fact: "Да / нет", minutes: `${rule.amount} мин`, count: `${rule.amount} раз` };
-    const mode = { private: "Только привычки", manual: "Вручную", auto: "Автоматически" };
-    const fields = [["Название", habit.name], ["Повторение", habitFrequencyLabel(rule)], ["Измерение", measure[rule.unit]],
-      ["Расписание", mode[rule.mode]]];
-    showOrganizerDialog("Информация о привычке", `<dl class="habit-info-fields">${fields.map(([label, value]) =>
+    const measure = { fact: t("ui.yes_no"), minutes: t("ui.min_125", { p0: rule.amount }), count: t("ui.reps_126", { p0: rule.amount }) };
+    const mode = { private: t("ui.habits_only"), manual: t("ui.manual"), auto: t("ui.automatic") };
+    const fields = [[t("ui.name"), habit.name], [t("ui.repeat"), habitFrequencyLabel(rule)], [t("ui.measurement"), measure[rule.unit]],
+      [t("ui.schedule"), mode[rule.mode]]];
+    showOrganizerDialog(t("ui.habit_details"), `<dl class="habit-info-fields">${fields.map(([label, value]) =>
       `<div><dt>${label}</dt><dd>${escapeHtml(value || "—")}</dd></div>`).join("")}</dl>
-      <button class="primary-button" type="button" data-edit-habit>Редактировать</button>`);
+      <button class="primary-button" type="button" data-edit-habit>${t("ui.edit_134")}</button>`);
     organizerDialog.classList.add("organizer-editor-screen");
     organizerDialog.querySelector("[data-edit-habit]").onclick = () => openHabitSettings(habit);
   }
@@ -2855,24 +2866,24 @@
   function openHabitSettings(habit) {
     const current = formatKey(today);
     const rule = habit ? organizer.habitRule(habit, current) || habit.versions.at(-1) : {};
-    showOrganizerDialog(habit ? "Редактирование привычки" : "Новая привычка", `<form class="organizer-form" data-habit-form>
-      <label>Название<input name="title" maxlength="80" placeholder="Введите название" required></label>
-      <label>Повторение<select name="frequency"><option value="daily">Ежедневно</option>
-        <option value="weekly">Несколько раз в неделю</option><option value="weekdays">Дни недели</option>
-        <option value="monthly">Несколько раз в месяц</option><option value="interval">Каждые N дней</option></select></label>
-      <label data-habit-every>Периодичность<input name="every" type="number" min="1" max="366" value="1" required></label>
-      <fieldset data-habit-weekdays><legend>Дни недели</legend>${["Пн","Вт","Ср","Чт","Пт","Сб","Вс"]
+    showOrganizerDialog(habit ? t("ui.edit_habit") : t("ui.new_habit"), `<form class="organizer-form" data-habit-form>
+      <label>${t("ui.name")}<input name="title" maxlength="80" placeholder="${t("ui.enter_a_name")}" required></label>
+      <label>${t("ui.repeat")}<select name="frequency"><option value="daily">${t("ui.daily")}</option>
+        <option value="weekly">${t("ui.several_times_a_week")}</option><option value="weekdays">${t("ui.days_of_the_week")}</option>
+        <option value="monthly">${t("ui.several_times_a_month")}</option><option value="interval">${t("ui.every_n_days")}</option></select></label>
+      <label data-habit-every>${t("ui.frequency")}<input name="every" type="number" min="1" max="366" value="1" required></label>
+      <fieldset data-habit-weekdays><legend>${t("ui.days_of_the_week")}</legend>${[t("ui.mon"),t("ui.tue"),t("ui.wed"),t("ui.thu"),t("ui.fri"),t("ui.sat"),t("ui.sun")]
         .map((label, index) => `<label class="inline-choice"><input type="checkbox" name="weekday" value="${index}">${label}</label>`).join("")}</fieldset>
-      <label>Измерение<select name="unit"><option value="fact">Да / нет</option>
-        <option value="minutes">Продолжительность в минутах</option><option value="count">Количество</option></select></label>
-      <label data-habit-amount>Норма<input name="amount" type="number" min="1" max="10000" value="1" required></label>
-      <label>Добавление в расписание<select name="mode"><option value="private">Только привычки</option>
-        <option value="manual">Добавлять вручную</option><option value="auto">Добавлять автоматически</option></select></label>
-      <label>Дата начала<span class="crest-date-field"><input name="from" type="date" min="1000-01-01" max="9999-12-31" required${habit ? " readonly" : ""}>
+      <label>${t("ui.measurement")}<select name="unit"><option value="fact">${t("ui.yes_no")}</option>
+        <option value="minutes">${t("ui.duration_in_minutes")}</option><option value="count">${t("ui.count")}</option></select></label>
+      <label data-habit-amount>${t("ui.target")}<input name="amount" type="number" min="1" max="10000" value="1" required></label>
+      <label>${t("ui.scheduling")}<select name="mode"><option value="private">${t("ui.habits_only")}</option>
+        <option value="manual">${t("ui.add_manually")}</option><option value="auto">${t("ui.add_automatically")}</option></select></label>
+      <label>${t("ui.start_date")}<span class="crest-date-field"><input name="from" type="date" min="1000-01-01" max="9999-12-31" required${habit ? " readonly" : ""}>
         <span aria-hidden="true" class="crest-date-display"></span></span></label>
       <p role="alert" data-habit-error hidden></p>
-      <div class="organizer-form-actions"><button class="primary-button">Сохранить</button>
-      ${habit && !habit.archivedAt ? '<button class="secondary-button" type="button" data-archive-habit>В архив</button>' : ""}</div></form>`);
+      <div class="organizer-form-actions"><button class="primary-button">${t("ui.save")}</button>
+      ${habit && !habit.archivedAt ? "<button class=\"secondary-button\" type=\"button\" data-archive-habit>" + t("ui.archive") + "</button>" : ""}</div></form>`);
     organizerDialog.classList.add("organizer-editor-screen");
     const form = organizerDialog.querySelector("[data-habit-form]");
     const field = (name) => form.elements.namedItem(name);
@@ -2911,7 +2922,7 @@
         !validOrganizerRange(from, from) || (frequency === "weekly" && every > 7) || (frequency === "monthly" && every > 31)) {
         const error = form.querySelector("[data-habit-error]");
         error.hidden = false;
-        error.textContent = "Проверь название, дни недели и периодичность.";
+        error.textContent = t("ui.check_the_name_days_of_the_week");
         return;
       }
       const next = { frequency, days, every, unit,
@@ -2930,7 +2941,7 @@
       renderHabits();
       renderStats();
       if (habit && from > current && versions.some((version) => version.from === from)) {
-        showOrganizerDialog("Правило сохранено", `<p>Новые настройки вступят в силу ${formatDate(dayForKey(from).date)}. Уже записанные результаты не изменятся.</p>`);
+        showOrganizerDialog(t("ui.rule_saved"), `<p>${t("ui.the_new_settings_take_effect_on_existing", { p0: formatDate(dayForKey(from).date) })}</p>`);
       }
     };
     const archive = form.querySelector("[data-archive-habit]");
@@ -2979,9 +2990,9 @@
   }
 
   function renderAnalytics() {
-    const periods = [["day","День"],["week","Неделя"],["month","Месяц"],["quarter","Квартал"],["year","Год"],["all","Всё"],["custom","Период"]];
-    analyticsSpace.innerHTML = `<header class="organizer-section-head"><h2>Аналитика</h2>
-      <button class="secondary-button compact-button" data-compare>Сравнить</button></header>
+    const periods = [["day",t("ui.day_153")],["week",t("ui.week_96")],["month",t("ui.month_97")],["quarter",t("ui.quarter_154")],["year",t("ui.year_98")],["all",t("ui.all_time")],["custom",t("ui.period_156")]];
+    analyticsSpace.innerHTML = `<header class="organizer-section-head"><h2>${t("ui.analytics")}</h2>
+      <button class="secondary-button compact-button" data-compare>${t("ui.compare")}</button></header>
       <div class="analytics-periods">${periods.map(([id,label]) => `<button type="button" class="secondary-button compact-button"
         data-analytics-period="${id}" aria-pressed="${id === analyticsPeriod}">${label}</button>`).join("")}</div>
       <div class="analytics-output"></div>`;
@@ -2995,31 +3006,31 @@
     analyticsSpace.querySelector("[data-compare]").onclick = () => startDateSelection("compareRange");
     const output = analyticsSpace.querySelector(".analytics-output");
     const keys = analyticsKeys(analyticsPeriod);
-    if (!keys.length) { output.textContent = "Нет выбранных дат"; return; }
+    if (!keys.length) { output.textContent = t("ui.no_dates_selected"); return; }
     const main = periodAnalysis(keys);
     const comparison = validOrganizerRange(compareStart, compareEnd)
       ? periodAnalysis(organizer.periodKeys(compareStart, compareEnd)) : null;
-    const decimal = (n) => Number.isFinite(n) ? new Intl.NumberFormat("ru", { maximumFractionDigits: 1 }).format(n) : "—";
+    const decimal = (n) => Number.isFinite(n) ? i18n.number(n, { maximumFractionDigits: 1 }) : "—";
     const percentage = (n) => Number.isFinite(n) ? `${decimal(n)}%` : "—";
     const delta = comparison && organizer.compareKpi(main.kpi, comparison.kpi);
     const signed = (n) => Math.abs(n) < 0.05 ? "0" : (n > 0 ? "+" : "") + decimal(n);
     const kpi = (value) => Number.isFinite(value)
-      ? `<strong class="metric">${percentage(value)}</strong>` : '<strong class="analytics-no-kpi">Нет данных</strong>';
+      ? `<strong class="metric">${percentage(value)}</strong>` : "<strong class=\"analytics-no-kpi\">" + t("ui.no_data") + "</strong>";
     const block = (title, first, second = "", kind = "") => `<section class="analytics-block ${kind}"><h3>${title}${kind === "analytics-rest" ? '<img src="assets/figma/analytics-rest.svg" alt="">' : ""}</h3>
       <div class="analytics-comparison ${comparison ? "is-comparing" : ""}"><div>${first}</div>
       ${comparison ? `<div>${second}</div>` : ""}</div></section>`;
     const time = (data) => {
       const total = data.time.reduce((sum, item) => sum + item.minutes, 0);
-      const categories = data.time.map(({ type, minutes }) => ({ minutes, name: type ? taskTypeById(type).name : "Прочее",
+      const categories = data.time.map(({ type, minutes }) => ({ minutes, name: type ? categoryName(taskTypeById(type)) : t("ui.other"),
         color: type ? taskTypeById(type).color : "#ad81aa" }));
-      return `<div class="analytics-time-overview">${donut(categories, total, `${decimal(total / 60)} ч`, "Всего", 14)}
+      return `<div class="analytics-time-overview">${donut(categories, total, t("ui.h", { p0: decimal(total / 60) }), t("ui.total_163"), 14)}
         <ul class="analytics-legend">${categories.map(({ color, name, minutes }) =>
           `<li><span><i style="--category-color:${color}"></i>${escapeHtml(name)}</span>
-          <strong>${decimal(minutes / 60)} ч</strong><small>${percentage(organizer.ratio(minutes, total))}</small></li>`).join("")}</ul></div>`;
+          <strong>${t("ui.h_164", { p2: decimal(minutes / 60) })}</strong><small>${percentage(organizer.ratio(minutes, total))}</small></li>`).join("")}</ul></div>`;
     };
     const habitById = new Map(allHabits().map((habit) => [habit.id, habit]));
     const schedule = (data, dates) => {
-      const weekdays = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map((label) => ({ label, done: 0, total: 0 }));
+      const weekdays = [t("ui.mon"), t("ui.tue"), t("ui.wed"), t("ui.thu"), t("ui.fri"), t("ui.sat"), t("ui.sun")].map((label) => ({ label, done: 0, total: 0 }));
       for (const key of dates) {
         if (key > formatKey(today) || restFor(key)) continue;
         const bucket = weekdays[organizer.weekday(key)];
@@ -3030,13 +3041,13 @@
         bucket.done += rows.filter((row) => row.done).length;
         bucket.total += rows.length;
       }
-      return `<div class="analytics-metric-line"><strong class="metric">${percentage(data.values[0])}</strong><small>${data.done} из ${data.total} выполнено</small></div>
+      return `<div class="analytics-metric-line"><strong class="metric">${percentage(data.values[0])}</strong><small>${t("ui.of_completed", { p1: data.done, p2: data.total })}</small></div>
         <div class="analytics-weekdays">${weekdays.map(({ label, done, total }) =>
-          `<div aria-label="${label}: ${total ? `${done} из ${total}` : "нет задач"}" title="${label}: ${total ? `${done} из ${total}` : "нет задач"}"><div class="analytics-bar" data-empty="${!total}"><span style="--bar-value:${organizer.ratio(done, total) || 0}%"></span></div><small>${label}</small></div>`).join("")}</div>`;
+          `<div aria-label="${label}: ${total ? t("ui.of", { p0: done, p1: total }) : t("ui.no_tasks")}" title="${label}: ${total ? t("ui.of", { p0: done, p1: total }) : t("ui.no_tasks")}"><div class="analytics-bar" data-empty="${!total}"><span style="--bar-value:${organizer.ratio(done, total) || 0}%"></span></div><small>${label}</small></div>`).join("")}</div>`;
     };
     const habits = (data) => data.habits.length ? `<ul>${data.habits.map((habit) =>
-      `<li class="analytics-habit"><span>${escapeHtml(habit.name)}${habit.provisional ? " · в процессе" : ""}</span><strong>${habitTotalLabel(habit, true)}</strong>
-        ${habit.target ? `<progress value="${Math.min(habit.actual, habit.target)}" max="${habit.target}" aria-label="${escapeAttribute(habit.name)}"></progress>` : ""}</li>`).join("")}</ul>` : "<p>Нет данных</p>";
+      `<li class="analytics-habit"><span>${escapeHtml(habit.name)}${habit.provisional ? t("ui.in_progress") : ""}</span><strong>${habitTotalLabel(habit, true)}</strong>
+        ${habit.target ? `<progress value="${Math.min(habit.actual, habit.target)}" max="${habit.target}" aria-label="${escapeAttribute(habit.name)}"></progress>` : ""}</li>`).join("")}</ul>` : "<p>" + t("ui.no_data") + "</p>";
     const rest = (data, dates) => {
       const normal = data.elapsed - data.restDays;
       const restDays = dates.filter((key) => key <= formatKey(today) && restFor(key));
@@ -3044,19 +3055,19 @@
       const months = [...new Set(restDays.map((day) => day.slice(0, 7)))];
       if (!months.length && dates.length <= 31) months.push(dates[0].slice(0, 7));
       return `<div class="analytics-rest-overview">${donut([{ minutes: data.restDays, color: "#8e97a5" },
-        { minutes: normal, color: "#6186b9" }], data.elapsed, data.restDays, "Дней отдыха")}
-        <ul class="analytics-rest-legend"><li><span>Обычные дни</span><strong>${normal}</strong><small>дн.</small></li>
-        <li><span>Дни отдыха</span><strong>${data.restDays}</strong><small>дн.</small></li></ul></div>
-        <ul class="analytics-rest-totals"><li>Доля отдыха за период <strong>${percentage(organizer.ratio(data.restDays, data.elapsed))}</strong></li>
-        <li>Периодов отдыха <strong>${data.restPeriods}</strong></li></ul>
+        { minutes: normal, color: "#6186b9" }], data.elapsed, data.restDays, t("ui.rest_days"))}
+        <ul class="analytics-rest-legend"><li><span>${t("ui.regular_days")}</span><strong>${i18n.number(normal)}</strong><small>${dayWord(normal)}</small></li>
+        <li><span>${t("ui.rest_days_173")}</span><strong>${i18n.number(data.restDays)}</strong><small>${dayWord(data.restDays)}</small></li></ul></div>
+        <ul class="analytics-rest-totals"><li>${t("ui.share_of_period_spent_resting")} <strong>${percentage(organizer.ratio(data.restDays, data.elapsed))}</strong></li>
+        <li>${t("ui.rest_periods")} <strong>${data.restPeriods}</strong></li></ul>
         ${months.map((key, index) => {
           const month = calendarPeriod(dayForKey(key + "-01").date, "month");
           const grid = `<div class="analytics-rest-calendar"><p>${month.title}</p><div>
-          ${["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map((item) => `<small>${item}</small>`).join("")}
+          ${[t("ui.mon"), t("ui.tue"), t("ui.wed"), t("ui.thu"), t("ui.fri"), t("ui.sat"), t("ui.sun")].map((item) => `<small>${item}</small>`).join("")}
           ${"<span></span>".repeat(month.offset)}${month.dates.map((date) => {
             const key = formatKey(date);
             const resting = selectedDates.has(key) && restFor(key);
-            return `<span class="${resting ? "is-rest-day" : ""}" title="${formatDate(date)}${resting ? " · Отдых" : ""}">${date.getDate()}</span>`;
+            return `<span class="${resting ? "is-rest-day" : ""}" title="${formatDate(date)}${resting ? t("ui.rest") : ""}">${date.getDate()}</span>`;
           }).join("")}</div></div>`;
           return months.length <= 2 ? grid : `<details${index === months.length - 1 ? " open" : ""}><summary>${month.title}</summary>${grid}</details>`;
         }).join("")}`;
@@ -3065,23 +3076,24 @@
     const dateRange = (dates) => {
       const first = dayForKey(dates[0]).date;
       const last = dayForKey(dates.at(-1)).date;
-      if (dates.length === 1) return `${formatDate(first)} ${first.getFullYear()}`;
+      if (dates.length === 1) return formatFullDate(first);
+      if (i18n.language() === "en") return `${first.getFullYear() === last.getFullYear() ? formatDate(first) : formatFullDate(first)} – ${formatFullDate(last)}`;
       return `${first.getMonth() === last.getMonth() && first.getFullYear() === last.getFullYear() ? first.getDate()
         : `${formatDate(first)}${first.getFullYear() !== last.getFullYear() ? ` ${first.getFullYear()}` : ""}`}–${formatDate(last)} ${last.getFullYear()}`;
     };
     output.innerHTML = `<div class="analytics-dates"><span>${dateRange(keys)}</span>
-      ${comparison ? `<span>${dateRange(compareKeys)} <button type="button" class="icon-button crest-dismiss" data-clear-comparison aria-label="Убрать сравнение" title="Убрать сравнение"></button></span>` : ""}</div>
-      ${block("Личная эффективность", `<div class="analytics-kpi-heading">${kpi(main.kpi)}
+      ${comparison ? `<span>${dateRange(compareKeys)} <button type="button" class="icon-button crest-dismiss" data-clear-comparison aria-label="${t("ui.remove_comparison")}" title="${t("ui.remove_comparison")}"></button></span>` : ""}</div>
+      ${block(t("ui.personal_effectiveness"), `<div class="analytics-kpi-heading">${kpi(main.kpi)}
         ${delta ? `<span class="kpi-delta" data-direction="${Math.sign(delta.absolute)}">
-          <span data-kpi-delta="absolute" title="Абсолютное изменение">${signed(delta.absolute)} п. п.</span>
-          <span data-kpi-delta="relative" title="${delta.relative === null ? "При нулевой базе относительное изменение не определено" : "Относительное изменение"}">${delta.relative === null ? "—" : signed(delta.relative) + "%"}</span>
+          <span data-kpi-delta="absolute" title="${t("ui.absolute_change")}">${t("ui.pp", { p1: signed(delta.absolute) })}</span>
+          <span data-kpi-delta="relative" title="${delta.relative === null ? t("ui.relative_change_is_undefined_when_the_baseline") : t("ui.relative_change")}">${delta.relative === null ? "—" : signed(delta.relative) + "%"}</span>
         </span>` : ""}</div>
         ${performanceChart(main.series, keys)}`, comparison ? `<div class="analytics-kpi-heading">${kpi(comparison.kpi)}</div>${performanceChart(comparison.series, compareKeys, 1)}` : "", "analytics-performance")}
-      ${block("Распределение времени", time(main), comparison ? time(comparison) : "")}
-      ${block("Выполнение расписания", schedule(main, keys), comparison ? schedule(comparison, compareKeys) : "")}
-      ${block("Общий план привычек", habits(main), comparison ? habits(comparison) : "")}
-      ${block("Отдых", rest(main, keys), comparison ? rest(comparison, compareKeys) : "", "analytics-rest")}
-      <p class="analytics-method-version">Методика KPI: ${main.kpiMethodVersion}</p>`;
+      ${block(t("ui.time_breakdown"), time(main), comparison ? time(comparison) : "")}
+      ${block(t("ui.schedule_completion"), schedule(main, keys), comparison ? schedule(comparison, compareKeys) : "")}
+      ${block(t("ui.overall_habit_plan"), habits(main), comparison ? habits(comparison) : "")}
+      ${block(t("ui.rest_184"), rest(main, keys), comparison ? rest(comparison, compareKeys) : "", "analytics-rest")}
+      <p class="analytics-method-version">${t("ui.kpi_method", { p7: main.kpiMethodVersion })}</p>`;
     output.querySelectorAll("[data-chart-range]").forEach((chart) => {
       const index = Number(chart.dataset.chartRange);
       const series = index === 0 ? main.series : comparison.series;
@@ -3091,7 +3103,7 @@
       const select = (next) => {
         if (next === point) return;
         point = next;
-        const label = `${dates[point]} · ${Number.isFinite(series[point]) ? percentage(series[point]) : "Нет данных"}`;
+        const label = `${formatFullDate(dayForKey(dates[point]).date)} · ${Number.isFinite(series[point]) ? percentage(series[point]) : t("ui.no_data")}`;
         readout.textContent = label;
         chart.setAttribute("aria-valuenow", String(point + 1));
         chart.setAttribute("aria-valuetext", label);
@@ -3145,16 +3157,16 @@
     const marks = [...new Set([0, .25, .5, .75, 1].map((fraction) => Math.round((keys.length - 1) * fraction)))];
     const text = `<div class="analytics-series"><div class="analytics-axis-y" aria-hidden="true">${[100,75,50,25,0].map((value) => `<span>${value}</span>`).join("")}</div>
       <div class="analytics-series-panel"><svg class="analytics-chart" data-chart-range="${range}"
-      viewBox="0 0 600 120" preserveAspectRatio="none" tabindex="0" role="slider" aria-label="Дата на графике личной эффективности"
+      viewBox="0 0 600 120" preserveAspectRatio="none" tabindex="0" role="slider" aria-label="${t("ui.date_on_the_personal_effectiveness_chart")}"
       aria-valuemin="1" aria-valuemax="${series.length}" aria-valuenow="1"
-      aria-valuetext="${keys[0]} · ${Number.isFinite(series[0]) ? escapeAttribute(new Intl.NumberFormat("ru", { maximumFractionDigits: 1 }).format(series[0])) + "%" : "Нет данных"}">
+      aria-valuetext="${escapeAttribute(formatFullDate(dayForKey(keys[0]).date))} · ${Number.isFinite(series[0]) ? escapeAttribute(i18n.number(series[0], { maximumFractionDigits: 1 })) + "%" : t("ui.no_data")}">
       <path d="M0 10H600M0 35H600M0 60H600M0 85H600M0 110H600" class="chart-grid-line"/>
       ${segments.map(([a, b]) => `<path pathLength="1" d="M${a.x} ${a.y}L${b.x} ${b.y}" class="chart-performance-line"
         data-direction="${Math.sign(a.y - b.y)}"/>`).join("")}
       ${isolated.map(({ x, y }) => `<circle cx="${x}" cy="${y}" r="3"/>`).join("")}</svg>
       <div class="analytics-axis-x" aria-hidden="true">${marks.map((index) => {
         const { date } = dayForKey(keys[index]);
-        return `<span>${date.getDate()} ${monthNames[date.getMonth()].slice(0, 3)}</span>`;
+        return `<span>${i18n.date(date, { day: "numeric", month: "short" })}</span>`;
       }).join("")}</div></div></div>`;
     return text + '<p class="chart-readout" aria-live="polite"></p>';
   }
@@ -3163,7 +3175,7 @@
     if (organizerDialog.open) return;
     haptic();
     const rest = restFor(key);
-    const restLabel = rest ? "Управление отдыхом" : "Запланировать отдых";
+    const restLabel = rest ? t("ui.manage_rest") : t("ui.plan_rest");
     const run = (action) => {
       dateActions.hidePopover?.();
       if (organizerDialog.open) organizerDialog.close();
@@ -3173,8 +3185,8 @@
     const anchor = calendarGrid.querySelector(`[data-date="${key}"]`);
     if (!dateActions.showPopover || !anchor) {
       showOrganizerDialog(formatDate(dayForKey(key).date), `<div class="organizer-form">
-        <button type="button" class="secondary-button" data-date-action="range">Выбрать период</button>
-        <button type="button" class="secondary-button" data-date-action="compare">Сравнить с другой датой</button>
+        <button type="button" class="secondary-button" data-date-action="range">${t("ui.select_period")}</button>
+        <button type="button" class="secondary-button" data-date-action="compare">${t("ui.compare_with_another_date")}</button>
         <button type="button" class="secondary-button" data-date-action="rest">${restLabel}</button></div>`);
       organizerDialog.querySelectorAll("[data-date-action]").forEach((button) => {
         button.onclick = () => run(button.dataset.dateAction);
@@ -3200,8 +3212,8 @@
   }
 
   const dateSelectionTitles = {
-    range: "Выбор периода", compareDay: "Сравнение дат",
-    compareRange: "Период для сравнения", rest: "Планирование отдыха"
+    range: t("ui.period_selection"), compareDay: t("ui.date_comparison"),
+    compareRange: t("ui.comparison_period"), rest: t("ui.plan_rest_194")
   };
 
   function startDateSelection(mode, key = null) {
@@ -3223,15 +3235,15 @@
     const { mode, first, last, source, error } = dateSelection;
     const label = (key) => {
       const { date } = dayForKey(key);
-      return `${formatDate(date)} ${date.getFullYear()}`;
+      return formatFullDate(date);
     };
     const [start, end] = first && last ? [first, last].sort() : [first, last];
     selectionTitle.textContent = dateSelectionTitles[mode];
-    selectionDates.textContent = error || (mode === "compareDay" ? `${label(source)} · ${first ? label(first) : "Дата сравнения"}`
-      : start ? `${label(start)} — ${end ? label(end) : "Конечная дата"}` : "Начальная дата — конечная дата");
+    selectionDates.textContent = error || (mode === "compareDay" ? `${label(source)} · ${first ? label(first) : t("ui.comparison_date")}`
+      : start ? `${label(start)} — ${end ? label(end) : t("ui.end_date")}` : t("ui.start_date_end_date"));
     selectionDates.classList.toggle("selection-error", Boolean(error));
     selectionConfirm.disabled = !first || (mode !== "compareDay" && !last);
-    selectionConfirm.textContent = mode === "rest" ? "Запланировать отдых" : "Подтвердить";
+    selectionConfirm.textContent = mode === "rest" ? t("ui.plan_rest") : t("ui.confirm");
   }
 
   function pickCalendarDate(key) {
@@ -3266,7 +3278,7 @@
     const { mode, first, last, source } = dateSelection;
     const [start, end] = [first, last || first].sort();
     if (!validOrganizerRange(start, end) || (mode === "compareDay" && first === source)) {
-      dateSelection.error = mode === "compareDay" ? "Выбери другую дату." : "Период не может быть больше 10 лет.";
+      dateSelection.error = mode === "compareDay" ? t("ui.choose_a_different_date") : t("ui.a_period_cannot_exceed_years");
       renderDateSelection();
       return;
     }
@@ -3276,7 +3288,7 @@
         return;
       }
       if (Object.values(state.restV2).some((item) => !item.cancelled && item.start <= end && start <= item.end)) {
-        dateSelection.error = "Период пересекается с другим отдыхом.";
+        dateSelection.error = t("ui.this_period_overlaps_another_rest_period");
         renderDateSelection();
         return;
       }
@@ -3309,9 +3321,9 @@
       saveState(); organizerDialog.close(); renderCalendar(); renderStats();
     };
     const render = (warning = false) => {
-      showOrganizerDialog("Управление отдыхом", `<div class="organizer-form">
-        <p>${rest.start} — ${rest.end}</p>${warning ? '<p role="alert">После отмены вернутся задачи, время которых пересекается с другими задачами. Расписание и отметки останутся без изменений.</p>' : ""}
-        <button class="danger-button" type="button" data-cancel-rest>${warning ? "Отменить отдых и вернуть задачи" : "Отменить отдых"}</button></div>`);
+      showOrganizerDialog(t("ui.manage_rest"), `<div class="organizer-form">
+        <p>${rest.start} — ${rest.end}</p>${warning ? "<p role=\"alert\">" + t("ui.cancelling_rest_will_bring_back_tasks_that") + "</p>" : ""}
+        <button class="danger-button" type="button" data-cancel-rest>${warning ? t("ui.cancel_rest_and_restore_tasks") : t("ui.cancel_rest")}</button></div>`);
       organizerDialog.querySelector("[data-cancel-rest]").onclick = () =>
         !warning && restoredRestHasTimeConflict(rest) ? render(true) : cancel();
     };
@@ -3343,15 +3355,15 @@
   function searchRecords(current) {
     const records = [];
     const calendarsById = new Map(calendars().map((calendar) => [calendar.id, calendar]));
-    const categories = new Map(taskTypes().map(({ id, name }) => [id, name]));
+    const categories = new Map(taskTypes().map((type) => [type.id, categoryName(type)]));
     const habits = allHabits();
     const seen = new Set();
     const addTask = (task, calendarId, key) => {
       const identity = JSON.stringify([key, calendarId, task.id]);
       if (seen.has(identity)) return;
       seen.add(identity);
-      const category = categories.get(task.type) || taskTypeById(task.type).name;
-      const calendar = calendarsById.get(calendarId)?.name || "";
+      const category = categories.get(task.type) || categoryName(taskTypeById(task.type));
+      const calendar = calendarName(calendarsById.get(calendarId));
       const { start, end } = taskScheduleTime(task);
       records.push({ kind: "tasks", key, calendarId, category, calendar, start, end, task, title: task.title,
         text: `${task.title} ${task.meta || ""} ${category} ${calendar}`.normalize("NFC").toLocaleLowerCase("ru") });
@@ -3394,8 +3406,8 @@
     if (rest && !taskVisibleDuringRest(task, calendarId, rest)) {
       const date = dayForKey(key).date;
       showOrganizerDialog(task.title, `<div class="organizer-form search-task-context">
-        <p><strong>Задача скрыта на время отдыха</strong></p>
-        <p>${escapeHtml([`${formatDate(date)} ${date.getFullYear()}`, start && (end ? `${start}–${end}` : start), category, calendar].filter(Boolean).join(" · "))}</p>
+        <p><strong>${t("ui.task_hidden_during_rest")}</strong></p>
+        <p>${escapeHtml([formatFullDate(date), start && (end ? `${start}–${end}` : start), category, calendar].filter(Boolean).join(" · "))}</p>
         ${task.meta ? `<p>${escapeHtml(task.meta)}</p>` : ""}</div>`);
       return;
     }
@@ -3406,22 +3418,22 @@
   function openOrganizerSearch(event) {
     if (organizerSearch.open) return;
     const trigger = event.currentTarget;
-    organizerSearch.innerHTML = `<form method="dialog" class="organizer-dialog-head"><h2 id="organizerSearchTitle">Поиск</h2>
-      <button class="icon-button crest-dismiss" aria-label="Закрыть" title="Закрыть"></button></form>
-      <div class="organizer-search-field"><input class="organizer-search-input" type="search" aria-label="Поиск" placeholder="Поиск" autocomplete="off" enterkeyhint="search" autofocus>
-      <button class="icon-button crest-dismiss" type="button" data-clear-search aria-label="Очистить поиск" title="Очистить поиск" hidden></button></div>
-      <div class="organizer-search-filters" role="group" aria-label="Тип результатов">
-        <button type="button" class="secondary-button compact-button" data-search-kind="all" aria-pressed="true">Все</button>
-        <button type="button" class="secondary-button compact-button" data-search-kind="tasks" aria-pressed="false">Дела</button>
-        <button type="button" class="secondary-button compact-button" data-search-kind="habits" aria-pressed="false">Привычки</button>
+    organizerSearch.innerHTML = `<form method="dialog" class="organizer-dialog-head"><h2 id="organizerSearchTitle">${t("ui.search")}</h2>
+      <button class="icon-button crest-dismiss" aria-label="${t("ui.close")}" title="${t("ui.close")}"></button></form>
+      <div class="organizer-search-field"><input class="organizer-search-input" type="search" aria-label="${t("ui.search")}" placeholder="${t("ui.search")}" autocomplete="off" enterkeyhint="search" autofocus>
+      <button class="icon-button crest-dismiss" type="button" data-clear-search aria-label="${t("ui.clear_search")}" title="${t("ui.clear_search")}" hidden></button></div>
+      <div class="organizer-search-filters" role="group" aria-label="${t("ui.result_type")}">
+        <button type="button" class="secondary-button compact-button" data-search-kind="all" aria-pressed="true">${t("ui.all")}</button>
+        <button type="button" class="secondary-button compact-button" data-search-kind="tasks" aria-pressed="false">${t("ui.tasks")}</button>
+        <button type="button" class="secondary-button compact-button" data-search-kind="habits" aria-pressed="false">${t("ui.habits")}</button>
       </div>
       <p class="organizer-search-count" role="status" aria-live="polite"></p>
       <div class="organizer-search-results"></div>
-      <nav class="organizer-search-pagination" aria-label="Страницы результатов" hidden>
-        <button type="button" class="secondary-button" data-search-page="-1">Назад</button>
+      <nav class="organizer-search-pagination" aria-label="${t("ui.result_pages")}" hidden>
+        <button type="button" class="secondary-button" data-search-page="-1">${t("ui.back")}</button>
         <span></span>
-        <button type="button" class="secondary-button" data-search-page="1">Далее</button>
-        <button type="button" class="secondary-button" data-search-last>Последняя</button>
+        <button type="button" class="secondary-button" data-search-page="1">${t("ui.next_207")}</button>
+        <button type="button" class="secondary-button" data-search-last>${t("ui.last")}</button>
       </nav>`;
     const input = organizerSearch.querySelector("input");
     const clear = organizerSearch.querySelector("[data-clear-search]");
@@ -3440,9 +3452,9 @@
       for (const record of matches.slice(page * pageSize, (page + 1) * pageSize)) {
         const { habit, task, title, key, calendarId, category, calendar, start, end } = record;
         const date = task && dayForKey(key).date;
-        const details = habit ? [habit.archivedAt ? "Привычка в архиве" : "Привычка"]
-          : [`Дело · ${formatDate(date)} ${date.getFullYear()}`, start && (end ? `${start}–${end}` : start),
-            category, calendar === category ? "" : calendar, !taskVisibleDuringRest(task, calendarId, restFor(key)) && "Скрыта на время отдыха"];
+        const details = habit ? [habit.archivedAt ? t("ui.archived_habit") : t("ui.habit")]
+          : [t("search.task_date", { date: formatFullDate(date) }), start && (end ? `${start}–${end}` : start),
+            category, calendar === category ? "" : calendar, !taskVisibleDuringRest(task, calendarId, restFor(key)) && t("ui.hidden_during_rest")];
         const button = document.createElement("button");
         button.type = "button";
         const detail = details.filter(Boolean).join(" · ");
@@ -3473,7 +3485,7 @@
       if (query && !records) records = searchRecords(formatKey(today));
       matches = query ? records.filter((record) => (kind === "all" || kind === record.kind) && record.text.includes(query)) : [];
       page = 0;
-      count.textContent = !query ? "" : matches.length ? `Найдено: ${matches.length.toLocaleString("ru")}` : "Ничего не найдено";
+      count.textContent = !query ? "" : matches.length ? i18n.plural("search.count", matches.length) : t("ui.no_results_found");
       renderPage();
     };
     const refresh = () => { records = undefined; render(); };
@@ -3537,7 +3549,7 @@
     if (activeModal === "profile") closeProfileModal();
     if (organizerPage === "settings") showOrganizerPage("calendar");
     setAuthenticatedUi(false);
-    setAuthStatus("Crest заблокирован. Войди снова, чтобы продолжить.");
+    setAuthStatus(t("ui.crest_is_locked_sign_in_again_to"));
   }
 
   function unlockOrganizerScreen(session) {
@@ -3553,7 +3565,7 @@
   }
 
   async function openOrganizerDevices() {
-    showOrganizerDialog("Устройства", '<div class="organizer-form" data-device-list>Загрузка…</div>');
+    showOrganizerDialog(t("ui.devices"), "<div class=\"organizer-form\" data-device-list>" + t("ui.loading") + "</div>");
     const list = organizerDialog.querySelector("[data-device-list]");
     try {
       const devices = await organizerRpc("crest_list_devices");
@@ -3563,49 +3575,49 @@
         row.className = "organizer-form";
         const agent = device.browser || "";
         const browser = /Edg\//.test(agent) ? "Edge" : /Firefox\//.test(agent) ? "Firefox"
-          : /Chrome\//.test(agent) ? "Chrome" : /Safari\//.test(agent) ? "Safari" : "Браузер";
+          : /Chrome\//.test(agent) ? "Chrome" : /Safari\//.test(agent) ? "Safari" : t("ui.browser");
         const os = /iPhone|iPad/.test(agent) ? "iOS" : /Android/.test(agent) ? "Android"
           : /Windows/.test(agent) ? "Windows" : /Macintosh/.test(agent) ? "macOS" : /Linux/.test(agent) ? "Linux" : "";
-        row.innerHTML = `<label>${escapeHtml([browser, os, device.current_device ? "Это устройство" : ""].filter(Boolean).join(" · "))}
+        row.innerHTML = `<label>${escapeHtml([browser, os, device.current_device ? t("ui.this_device") : ""].filter(Boolean).join(" · "))}
           <input name="name" maxlength="80" required></label>
-          <small>${escapeHtml(new Date(device.last_active).toLocaleString("ru"))}</small>
-          <div class="organizer-form-actions"><button class="secondary-button compact-button">Переименовать</button>
-          ${device.current_device ? "" : '<button type="button" class="danger-button" data-revoke-device>Завершить сеанс</button>'}</div>`;
+          <small>${escapeHtml(i18n.date(new Date(device.last_active), { dateStyle: "medium", timeStyle: "short" }))}</small>
+          <div class="organizer-form-actions"><button class="secondary-button compact-button">${t("ui.rename")}</button>
+          ${device.current_device ? "" : "<button type=\"button\" class=\"danger-button\" data-revoke-device>" + t("ui.end_session") + "</button>"}</div>`;
         row.elements.name.value = device.label || [browser, os].filter(Boolean).join(" · ");
         row.onsubmit = async (event) => {
           event.preventDefault();
           try {
             if (!await organizerRpc("crest_rename_device", { p_session: device.id, p_label: row.elements.name.value })) throw new Error();
             await openOrganizerDevices();
-          } catch { showOrganizerDialog("Устройство", "<p>Не удалось сохранить название.</p>"); }
+          } catch { showOrganizerDialog(t("ui.device"), "<p>" + t("ui.could_not_save_the_name") + "</p>"); }
         };
         const revoke = row.querySelector("[data-revoke-device]");
         if (revoke) revoke.onclick = async () => {
-          if (!window.confirm("Завершить этот сеанс Crest?")) return;
+          if (!window.confirm(t("ui.end_this_crest_session"))) return;
           try {
             await organizerRpc("crest_revoke_device", { p_session: device.id });
             await openOrganizerDevices();
-          } catch { showOrganizerDialog("Устройство", "<p>Не удалось завершить сеанс.</p>"); }
+          } catch { showOrganizerDialog(t("ui.device"), "<p>" + t("ui.could_not_end_the_session") + "</p>"); }
         };
         list.appendChild(row);
       }
-      if (!devices.length) list.textContent = "Нет активных сеансов";
-    } catch { list.textContent = "Список устройств недоступен."; }
+      if (!devices.length) list.textContent = t("ui.no_active_sessions");
+    } catch { list.textContent = t("ui.the_device_list_is_unavailable"); }
   }
 
   async function openOrganizerAgents() {
-    showOrganizerDialog("Интеграции", `<form class="organizer-form" data-agent-form>
-      <label>Имя агента<input name="name" maxlength="80" required></label>
-      <label>Режим<select name="mode"><option value="observe">Наблюдатель</option>
-        <option value="confirm">С подтверждением</option><option value="auto">Автономный</option></select></label>
-      <fieldset><legend>Разрешения</legend>
-      ${[["schedule.read","Читать расписание"],["analytics.read","Читать аналитику"],["task.create","Создавать задачи"],
-        ["task.edit","Редактировать задачи"],["task.move","Переносить задачи"],["task.delete","Удалять задачи"],
-        ["task.complete","Отмечать выполнение"],["habit.manage","Управлять привычками"],["rest.manage","Управлять отдыхом"]]
+    showOrganizerDialog(t("ui.integrations"), `<form class="organizer-form" data-agent-form>
+      <label>${t("ui.agent_name")}<input name="name" maxlength="80" required></label>
+      <label>${t("ui.mode")}<select name="mode"><option value="observe">${t("ui.observer")}</option>
+        <option value="confirm">${t("ui.with_confirmation")}</option><option value="auto">${t("ui.autonomous")}</option></select></label>
+      <fieldset><legend>${t("ui.permissions")}</legend>
+      ${[["schedule.read",t("ui.read_schedule")],["analytics.read",t("ui.read_analytics")],["task.create",t("ui.create_tasks")],
+        ["task.edit",t("ui.edit_tasks")],["task.move",t("ui.move_tasks")],["task.delete",t("ui.delete_tasks")],
+        ["task.complete",t("ui.mark_tasks_complete")],["habit.manage",t("ui.manage_habits")],["rest.manage",t("ui.manage_rest_243")]]
         .map(([value,label]) => `<label class="inline-choice"><input type="checkbox" name="scope" value="${value}">${label}</label>`).join("")}</fieldset>
-      <button class="primary-button">Создать доступ</button>
+      <button class="primary-button">${t("ui.create_access")}</button>
       <p data-agent-status role="status" hidden></p>
-      <label data-created-key hidden>Ключ доступа<input readonly></label></form>
+      <label data-created-key hidden>${t("ui.passkey")}<input readonly></label></form>
       <div class="organizer-form" data-agent-list></div>`);
     const form = organizerDialog.querySelector("[data-agent-form]");
     const list = organizerDialog.querySelector("[data-agent-list]");
@@ -3625,11 +3637,11 @@
         name.textContent = agent.name;
         const button = document.createElement("button");
         button.className = "danger-button";
-        button.textContent = "Отозвать";
+        button.textContent = t("ui.revoke");
         button.onclick = async () => {
-          if (!window.confirm("Отозвать доступ этого агента?")) return;
+          if (!window.confirm(t("ui.revoke_this_agent_s_access"))) return;
           try { await organizerRpc("crest_revoke_agent", { p_id: agent.id }); await refresh(); }
-          catch { status("Не удалось отозвать доступ."); }
+          catch { status(t("ui.could_not_revoke_access")); }
         };
         row.append(name, button);
         list.appendChild(row);
@@ -3642,13 +3654,13 @@
         const preview = document.createElement("pre");
         preview.textContent = JSON.stringify(proposal.args, null, 2);
         row.append(label, preview);
-        if (proposal.status === "pending") for (const [approve, text] of [[true, "Одобрить"], [false, "Отклонить"]]) {
+        if (proposal.status === "pending") for (const [approve, text] of [[true, t("ui.approve")], [false, t("ui.reject")]]) {
           const button = document.createElement("button");
           button.className = "secondary-button compact-button";
           button.textContent = text;
           button.onclick = async () => {
             try { await organizerRpc("crest_review_proposal", { p_id: proposal.id, p_approve: approve }); await refresh(); }
-            catch { status("Не удалось сохранить решение."); }
+            catch { status(t("ui.could_not_save_the_decision")); }
           };
           row.appendChild(button);
         }
@@ -3657,11 +3669,11 @@
       if (data.log.length) {
         const details = document.createElement("details");
         const summary = document.createElement("summary");
-        summary.textContent = "Журнал действий";
+        summary.textContent = t("ui.activity_log");
         details.appendChild(summary);
         for (const item of data.log) {
           const line = document.createElement("p");
-          line.textContent = `${new Date(item.created_at).toLocaleString("ru")} · ${item.name} · ${item.action} · ${item.outcome}`;
+          line.textContent = `${i18n.date(new Date(item.created_at), { dateStyle: "medium", timeStyle: "short" })} · ${item.name} · ${item.action} · ${item.outcome}`;
           details.appendChild(line);
         }
         list.appendChild(details);
@@ -3672,19 +3684,19 @@
       const data = new FormData(form);
       const mode = data.get("mode");
       const scope = data.getAll("scope").filter((item) => mode !== "observe" || item.endsWith(".read"));
-      if (!scope.length) { status("Выбери хотя бы одно разрешение."); return; }
+      if (!scope.length) { status(t("ui.select_at_least_one_permission")); return; }
       try {
         const secret = await organizerRpc("crest_create_agent",
           { p_name: data.get("name"), p_mode: mode, p_scopes: scope });
         const field = form.querySelector("[data-created-key]");
         field.hidden = false;
         field.querySelector("input").value = secret;
-        status("Ключ показан один раз.");
+        status(t("ui.the_key_is_shown_once"));
         await refresh();
-      } catch { status("Не удалось создать доступ."); }
+      } catch { status(t("ui.could_not_create_access")); }
     };
     try { await refresh(); }
-    catch { status("Интеграции недоступны."); }
+    catch { status(t("ui.integrations_are_unavailable")); }
   }
 
   function organizerBackupPayload() {
@@ -3740,7 +3752,7 @@
 
   async function restoreOrganizerBackup(payload, sourceKpiMethodVersion) {
     if (!validOrganizerBackup(payload)) throw new Error("Invalid backup");
-    if (!window.confirm("Восстановить записи из выбранной копии? Текущие записи будут сохранены отдельной копией.")) return false;
+    if (!window.confirm(t("ui.restore_entries_from_the_selected_backup_your"))) return false;
     captureActiveNotesDraft();
     if (!makeOrganizerBackup()) throw new Error("Could not save a safety copy");
     if (!localPreview) {
@@ -3824,12 +3836,12 @@
       const str = String(value ?? "");
       return `"${(/^[=+@\-\t\r\n]/.test(str) ? "'" + str : str).replace(/"/g, '""')}"`;
     };
-    const header = ["Дата", "Название", "Категория", "Начало", "Окончание", "Выполнено", "Описание"];
+    const header = [t("ui.date"), t("ui.name"), t("ui.category"), t("ui.start"), t("ui.end"), t("ui.completed"), t("ui.description")];
     const lines = [header.map(quote).join(",")];
     for (const key of organizer.periodKeys(earliestOrganizerDate(), formatKey(today))) {
       for (const { task, done } of agendaRows(key, { includeRestHidden: true })) {
         const { start, end } = taskScheduleTime(task);
-        lines.push([key, task.title, taskTypeById(task.type).name, start, end, done ? 1 : 0, task.meta].map(quote).join(","));
+        lines.push([key, task.title, categoryName(taskTypeById(task.type)), start, end, done ? 1 : 0, task.meta].map(quote).join(","));
       }
     }
     downloadOrganizerFile("crest-schedule.csv", "\ufeff" + lines.join("\r\n"), "text/csv;charset=utf-8");
@@ -3879,7 +3891,7 @@
           return;
         }
         if (button.dataset.taskAction === "delete") {
-          if (!window.confirm("Удалить эту задачу?")) { anchor.focus(); return; }
+          if (!window.confirm(t("ui.delete_this_task"))) { anchor.focus(); return; }
           editingTaskId = taskId;
           editingTaskCalendarId = calendarId;
           deleteTaskFromEditor();
@@ -3898,8 +3910,8 @@
     if (!task) return;
     editingTaskId = task.id;
     editingTaskCalendarId = calendarId;
-    taskEditorEyebrow.textContent = "Задача";
-    taskEditorTitle.textContent = moving ? "Перенос задачи" : "Редактирование задачи";
+    taskEditorEyebrow.textContent = t("ui.task_270");
+    taskEditorTitle.textContent = moving ? t("ui.move_task") : t("ui.edit_task");
     taskTitleInput.value = task.title;
     taskMetaInput.value = task.meta || "";
     const { start, end } = taskScheduleTime(task);
@@ -3909,11 +3921,11 @@
     updateTaskChallengeNote();
     renderTaskTypeOptions(task.type || defaultTaskTypeForCalendar());
     newTaskTypeEditor.hidden = true;
-    saveTaskButton.textContent = moving ? "Перенести" : "Сохранить";
+    saveTaskButton.textContent = moving ? t("ui.move") : t("ui.save");
     deleteTaskButton.hidden = moving;
     taskModal.classList.toggle("is-moving", moving);
-    document.querySelector("#taskTitleLabel").textContent = moving ? "Задача" : "Название";
-    document.querySelector("#taskDateLabel").textContent = moving ? "Новая дата" : "Дата";
+    document.querySelector("#taskTitleLabel").textContent = moving ? t("ui.task_270") : t("ui.name");
+    document.querySelector("#taskDateLabel").textContent = moving ? t("ui.new_date") : t("ui.date");
     taskTitleInput.readOnly = moving;
     showTaskEditor();
   }
@@ -3921,8 +3933,8 @@
   function openAddTaskEditor() {
     editingTaskId = null;
     editingTaskCalendarId = "tasks";
-    taskEditorEyebrow.textContent = "Новая задача";
-    taskEditorTitle.textContent = "Новая задача";
+    taskEditorEyebrow.textContent = t("ui.new_task");
+    taskEditorTitle.textContent = t("ui.new_task");
     taskTitleInput.value = "";
     taskMetaInput.value = "";
     taskStartInput.value = "";
@@ -3932,7 +3944,7 @@
     renderTaskTypeOptions(defaultTaskTypeForCalendar());
     newTaskTypeEditor.hidden = true;
     newTaskTypeName.value = "";
-    saveTaskButton.textContent = "Сохранить";
+    saveTaskButton.textContent = t("ui.save");
     deleteTaskButton.hidden = true;
     showTaskEditor();
   }
@@ -3957,8 +3969,8 @@
     taskModal.inert = true;
     taskModal.classList.remove("is-moving");
     taskTitleInput.readOnly = false;
-    document.querySelector("#taskTitleLabel").textContent = "Название";
-    document.querySelector("#taskDateLabel").textContent = "Дата";
+    document.querySelector("#taskTitleLabel").textContent = t("ui.name");
+    document.querySelector("#taskDateLabel").textContent = t("ui.date");
     taskModal.setAttribute("aria-hidden", "true");
     editingTaskId = null;
     if (!activeModal && !calendarEditorModal.classList.contains("is-open")) {
@@ -3983,10 +3995,10 @@
     const value = input.value;
     const date = validOrganizerRange(value, value) && dayForKey(value).date;
     if (input.type !== "date") {
-      input.placeholder = "ГГГГ-ММ-ДД";
+      input.placeholder = t("ui.yyyy_mm_dd");
       input.pattern = "[0-9]{4}-[0-9]{2}-[0-9]{2}";
     }
-    display.textContent = date ? `${formatDate(date)} ${date.getFullYear()}` : "";
+    display.textContent = date ? formatFullDate(date) : "";
     input.parentElement.classList.toggle("has-date", Boolean(date));
   }
 
@@ -4006,7 +4018,7 @@
     const targetKey = taskDateInput.value;
     const calendarId = editingTaskCalendarId;
     if (!validOrganizerRange(targetKey, targetKey)) {
-      taskDateError.textContent = "Укажи существующую дату в формате ГГГГ-ММ-ДД.";
+      taskDateError.textContent = t("ui.enter_a_valid_date_in_yyyy_mm");
       taskDateError.hidden = false;
       taskDateInput.focus();
       return;
@@ -4016,7 +4028,7 @@
       .filter((row) => row.calendarId === calendarId).map((row) => row.task);
     const existing = editingTaskId === null ? null : sourceTasks.find((task) => task.id === editingTaskId);
     if (editingTaskId !== null && !existing) {
-      taskDateError.textContent = "Задача уже изменилась. Закрой редактор и открой её снова.";
+      taskDateError.textContent = t("ui.this_task_has_changed_close_the_editor");
       taskDateError.hidden = false;
       return;
     }
@@ -4031,12 +4043,12 @@
       challenge: taskChallengeInput.checked
     };
     if ((task.endTime && !task.startTime) || (task.startTime && task.startTime === task.endTime)) {
-      taskDateError.textContent = "Укажи время начала и отличающееся от него время окончания.";
+      taskDateError.textContent = t("ui.enter_a_start_time_and_a_different");
       taskDateError.hidden = false;
       return;
     }
     if ([task.startTime, task.endTime].some((value) => value && !validTime(value))) {
-      taskDateError.textContent = "Укажи время в формате ЧЧ:ММ.";
+      taskDateError.textContent = t("ui.enter_a_time_in_hh_mm_format");
       taskDateError.hidden = false;
       return;
     }
@@ -4045,7 +4057,7 @@
     if (moving && storedAgendaRows(targetKey).some(({ task: item, calendarId: owner }) =>
       (owner === calendarId && item.id === task.id) ||
       (linkedHabitId && legacyHabitId(owner, item) === linkedHabitId))) {
-      taskDateError.textContent = "На эту дату уже запланирована другая копия этой задачи. Выбери другую дату.";
+      taskDateError.textContent = t("ui.another_copy_of_this_task_is_already");
       taskDateError.hidden = false;
       return;
     }
@@ -4124,26 +4136,26 @@
     if ([sourceRule, targetRule].some((rule) => rule?.unit && rule.unit !== "fact")) {
       return { source, done: explicit ?? source >= (sourceRule?.amount || 1), keepSource: true, keepTarget: true,
         signature: JSON.stringify([sourceKey, targetKey, sourceMark, targetMark, sourceRule, targetRule, explicit]),
-        message: targetMark ? "На новой дате уже есть отметка привычки. Перенести только задачу, оставив обе отметки без изменений?" : "" };
+        message: targetMark ? t("ui.the_new_date_already_has_a_habit") : "" };
     }
     const done = source >= (sourceRule?.amount || 1);
     const checkedTask = explicit === true;
     const signature = JSON.stringify([sourceKey, targetKey, sourceMark, targetMark, sourceRule, targetRule, checkedTask]);
     if (targetMark) {
       const targetDone = targetMark.value >= (targetRule?.amount || 1);
-      if (done !== targetDone) return { error: "На этой дате уже есть результат привычки с другим статусом. Выбери другую дату." };
+      if (done !== targetDone) return { error: t("ui.this_date_already_has_a_habit_result") };
       return { source, done, keepSource: true, keepTarget: true, signature,
-        message: "На новой дате уже есть отметка привычки. Перенести только задачу, оставив обе отметки без изменений?" };
+        message: t("ui.the_new_date_already_has_a_habit") };
     }
     if (source > 0 && ((sourceRule?.unit || "fact") !== (targetRule?.unit || "fact") ||
       done !== (source >= (targetRule?.amount || 1)))) {
-      return { error: "На новой дате другая норма или единица измерения. Выбери дату, где результат сохранит свой смысл." };
+      return { error: t("ui.the_new_date_has_a_different_target") };
     }
     if (sourceMark?.value > 0 && (!checkedTask || source !== (sourceRule?.amount || 1))) {
-      return { error: "На исходной дате есть отдельная запись привычки. Чтобы не переносить её вместе с задачей, выбери дату с уже записанным результатом того же статуса." };
+      return { error: t("ui.the_original_date_has_a_separate_habit") };
     }
     return { source, done, signature, keepSource: false, keepTarget: false,
-      message: sourceMark?.value > 0 ? "Перенести задачу и её отметку привычки на новую дату? На исходной дате отметка будет снята." : "" };
+      message: sourceMark?.value > 0 ? t("ui.move_the_task_and_its_habit_completion") : "" };
   }
 
   function deleteTaskFromEditor() {
@@ -4177,9 +4189,26 @@
     return "work";
   }
 
+  function calendarName(calendar) {
+    if (!calendar) return "";
+    const key = { tasks: "ui.tasks", habits: "ui.habits", sport: "ui.sport" }[calendar.id];
+    return key && calendar.system && calendar.name === window.CrestMessages[key]?.[0] ? t(key) : calendar.name;
+  }
+
+  function calendarDescription(calendar) {
+    const key = "calendar." + calendar.id + ".description";
+    return calendar.system && window.CrestMessages[key]?.[0] === calendar.description ? t(key)
+      : !calendar.description || calendar.description === "Личный календарь" ? t("ui.personal_calendar") : calendar.description;
+  }
+
+  function categoryName(type) {
+    const key = { habit: "ui.habit", work: "category.work", sport: "ui.sport", personal: "category.personal" }[type.id];
+    return key && type.system && type.name === window.CrestMessages[key]?.[0] ? t(key) : type.name;
+  }
+
   function taskTypeById(typeId) {
     return taskTypes().find((type) => type.id === typeId)
-      || { id: typeId || "personal", name: "Другое", color: "#4d6b78", system: false };
+      || { id: typeId || "personal", name: t("ui.other_287"), color: "#4d6b78", system: false };
   }
 
   function renderTaskTypeOptions(selectedId = taskTypeInput.value) {
@@ -4187,7 +4216,7 @@
       ? selectedId
       : defaultTaskTypeForCalendar();
     taskTypeInput.innerHTML = taskTypes()
-      .map((type) => `<option value="${escapeAttribute(type.id)}">${escapeHtml(type.name)}</option>`)
+      .map((type) => `<option value="${escapeAttribute(type.id)}">${escapeHtml(categoryName(type))}</option>`)
       .join("");
     taskTypeInput.value = preferred;
   }
@@ -4233,9 +4262,9 @@
       row.className = "task-type-settings-row";
       row.innerHTML = `
         <span class="task-type-settings-swatch" style="--type-color:${type.color}"></span>
-        <strong>${escapeHtml(type.name)}</strong>
-        ${type.system ? '<small>Системный</small>' : `
-          <button class="icon-button remove-task-type-button" type="button" aria-label="Удалить тип ${escapeAttribute(type.name)}" title="Удалить">×</button>
+        <strong>${escapeHtml(categoryName(type))}</strong>
+        ${type.system ? "<small>" + t("ui.default") + "</small>" : `
+          <button class="icon-button remove-task-type-button" type="button" aria-label="${t("ui.delete_the_category", { p0: escapeAttribute(categoryName(type)) })}" title="${t("ui.delete")}">×</button>
         `}
       `;
       const removeButton = row.querySelector(".remove-task-type-button");
@@ -4247,7 +4276,7 @@
   function removeTaskType(typeId) {
     const type = taskTypes().find((item) => item.id === typeId);
     if (!type || type.system) return;
-    if (!window.confirm(`Удалить тип «${type.name}»? Записи этого типа станут личными.`)) return;
+    if (!window.confirm(t("ui.delete_the_category_its_entries_will_become", { p0: categoryName(type) }))) return;
     const timestamp = new Date().toISOString();
     calendars().forEach((calendar) => {
       const store = calendarStore(calendar.id);
@@ -4310,7 +4339,7 @@
     const streakText = `${currentStreak} ${dayWord(currentStreak)}`;
     streakScore.textContent = streakText;
     topStreakScore.textContent = currentStreak;
-    topStreakScore.closest(".streak-chip").setAttribute("aria-label", `Серия: ${streakText}`);
+    topStreakScore.closest(".streak-chip").setAttribute("aria-label", t("ui.streak_292", { p0: streakText }));
     streakFlame.className.baseVal = `flame-icon ${streakLevelClass(currentStreak)}`;
     if (lastDisciplineStreak !== null && currentStreak > lastDisciplineStreak) {
       streakFlame.classList.remove("streak-celebrate");
@@ -4357,7 +4386,7 @@
       const streak = calculateCalendarStreak(button.dataset.calendarId);
       const badge = button.querySelector(".calendar-tab-streak");
       if (!badge) return;
-      badge.setAttribute("aria-label", `Серия: ${streak} ${dayWord(streak)}`);
+      badge.setAttribute("aria-label", t("ui.streak_293", { p0: streak, p1: dayWord(streak) }));
       badge.innerHTML = `${streakFlameSvg(streak)}<strong>${streak}</strong>`;
     });
   }
@@ -4387,9 +4416,9 @@
       const item = document.createElement("div");
       item.className = "goal-item editable-goal-item";
       item.innerHTML = `
-        <input class="goal-kicker-input" type="text" value="${escapeAttribute(goal.kicker)}" aria-label="Категория цели">
-        <input class="goal-title-input" type="text" value="${escapeAttribute(goal.title)}" aria-label="Текст цели">
-        <button class="icon-button remove-button" type="button" aria-label="Удалить цель" title="Удалить">×</button>
+        <input class="goal-kicker-input" type="text" value="${escapeAttribute(goal.kicker)}" aria-label="${t("ui.goal_category")}">
+        <input class="goal-title-input" type="text" value="${escapeAttribute(goal.title)}" aria-label="${t("ui.goal_text")}">
+        <button class="icon-button remove-button" type="button" aria-label="${t("ui.delete_goal")}" title="${t("ui.delete")}">×</button>
       `;
 
       const kickerInput = item.querySelector(".goal-kicker-input");
@@ -4446,15 +4475,15 @@
     saveProfileNameButton.disabled = !user;
     if (user && !isCloudBusy) {
       if (state.localSync?.conflict) showProgressConflict();
-      else if (state.localSync?.pending) setSyncStatus("Есть изменения, ожидающие отправки.", "busy");
-      else setSyncStatus("Аккаунт подключён. Изменения синхронизируются автоматически.", "ok");
+      else if (state.localSync?.pending) setSyncStatus(t("ui.some_changes_are_waiting_to_sync"), "busy");
+      else setSyncStatus(t("ui.account_connected_changes_sync_automatically"), "ok");
     }
   }
 
   function getSyncSettings(options = {}) {
     if (!currentSession?.access_token) {
       if (!options.silent) {
-        setSyncStatus("Сначала войди в аккаунт Crest.", "error");
+        setSyncStatus(t("ui.sign_in_to_your_crest_account_first"), "error");
       }
       return null;
     }
@@ -4488,7 +4517,7 @@
 
     isCloudBusy = true;
     setSyncBusy(true);
-    if (!options.auto) setSyncStatus("Сохраняю прогресс в облако...", "busy");
+    if (!options.auto) setSyncStatus(t("ui.saving_progress_to_the_cloud"), "busy");
     clearTimeout(cloudSaveTimer);
     cloudSaveTimer = null;
 
@@ -4536,16 +4565,16 @@
             void refreshNotificationSubscription();
           }
           if (pending) {
-            setSyncStatus("Часть изменений ещё ожидает отправки.", "busy");
+            setSyncStatus(t("ui.some_changes_are_still_waiting_to_sync"), "busy");
           } else if (!options.auto) {
             setSyncStatus(
               result.remindersUpdated === false
-                ? "Прогресс сохранён. Настройки напоминаний обновятся при следующей синхронизации."
-                : "Готово. Аккаунт синхронизирован.",
+                ? t("ui.progress_saved_reminder_settings_will_update_on")
+                : t("ui.account_synced"),
               "ok"
             );
           } else {
-            setSyncStatus("Сохранено в облако.", "ok");
+            setSyncStatus(t("ui.saved_to_the_cloud"), "ok");
           }
           return !pending;
         } catch (error) {
@@ -4579,16 +4608,16 @@
       }
     } catch (error) {
       if (error?.code === "REST_OVERLAP") {
-        setSyncStatus("Не удалось синхронизировать: периоды отдыха пересекаются. Локальная копия сохранена.", "error");
+        setSyncStatus(t("ui.could_not_sync_overlapping_rest_periods_your"), "error");
         return false;
       }
       if (!options.auto || state.localSync?.pending) {
         setSyncStatus(
           error?.code === "LEGACY_ALREADY_IMPORTED"
-            ? "Старая облачная копия уже была перенесена. Локальные изменения сохранены на устройстве."
+            ? t("ui.the_old_cloud_copy_has_already_been")
             : error?.code === "RATE_LIMITED"
-            ? "Слишком много запросов синхронизации. Подожди минуту и повтори."
-            : "Не получилось сохранить изменения. Проверь интернет.",
+            ? t("ui.too_many_sync_requests_wait_a_minute")
+            : t("ui.could_not_save_changes_check_your_connection"),
           "error"
         );
       }
@@ -4630,13 +4659,13 @@
 
     isCloudBusy = true;
     setSyncBusy(true);
-    if (!options.auto) setSyncStatus("Загружаю прогресс из облака...", "busy");
+    if (!options.auto) setSyncStatus(t("ui.loading_progress_from_the_cloud"), "busy");
 
     try {
       const result = await cloudRequest("pull", settings);
       if (!result.exists && options.pushIfEmpty) {
         if (state.cloudRevision) {
-          setSyncStatus("Облачная история недоступна. Локальные данные сохранены.", "error");
+          setSyncStatus(t("ui.cloud_history_is_unavailable_local_data_was"), "error");
           return false;
         }
         isCloudBusy = false;
@@ -4651,7 +4680,7 @@
         const confirmed = normalizeSyncSnapshot(result.payload);
         if (!state.localSync?.confirmed && state.cloudRevision && !progressSync.equal(before, confirmed)) {
           if ((Date.parse(before.localUpdatedAt) || 0) > (Date.parse(state.cloudUpdatedAt) || 0) || !makeOrganizerBackup()) {
-            setSyncStatus("Обновление приостановлено: локальная история отличается от облачной.", "error");
+            setSyncStatus(t("ui.update_paused_local_history_differs_from_the"), "error");
             return false;
           }
         }
@@ -4668,14 +4697,14 @@
         if (state.remindersEnabled && !progressSync.equal(progressSync.reminderValues(before), progressSync.reminderValues(state))) {
           void refreshNotificationSubscription();
         }
-        setSyncStatus(options.auto ? "Подтянул свежие изменения из облака." : "Прогресс загружен. Календарь, профиль и фото обновлены.", "ok");
+        setSyncStatus(options.auto ? t("ui.latest_changes_loaded_from_the_cloud") : t("ui.progress_loaded_calendar_profile_and_photo_updated"), "ok");
       } else if (!options.auto) {
-        setSyncStatus("У тебя уже свежая версия прогресса.", "ok");
+        setSyncStatus(t("ui.you_already_have_the_latest_progress"), "ok");
       }
       return true;
     } catch (error) {
       if (!options.auto) {
-        setSyncStatus("Не получилось загрузить прогресс. Проверь интернет и повтори.", "error");
+        setSyncStatus(t("ui.could_not_load_progress_check_your_connection"), "error");
       }
       return false;
     } finally {
@@ -4769,6 +4798,10 @@
   }
 
   function renderSyncedProgress() {
+    const previousLanguage = i18n.language();
+    i18n.set(state.uiLanguage);
+    const languageChanged = previousLanguage !== i18n.language();
+    if (languageChanged) i18n.applyStatic(document);
     today = currentDayDate();
     renderCalendarNavigation();
     renderCalendar();
@@ -4785,6 +4818,7 @@
     applyTheme(state.theme || "light");
     applyAccent(state.accent);
     renderPreferenceNotice();
+    if (languageChanged && organizerPage === "settings") settings.refreshLanguage();
   }
 
   function startAutoSync() {
@@ -4884,10 +4918,10 @@
     const connected = Boolean(getSyncSettings({ silent: true }));
     reminderToggle.disabled = !connected || (!state.remindersEnabled && (!supported || permission === "denied"));
     testNotificationButton.disabled = !connected || permission !== "granted" || !state.remindersEnabled;
-    reminderPermission.textContent = permission === "denied" ? "Разрешение заблокировано в системных настройках."
-      : !supported ? "Недоступно в этом режиме. На iPhone открой Crest с экрана «Домой»."
-      : !connected ? "Для доставки уведомлений нужен подключённый аккаунт."
-      : permission === "granted" ? "Системное разрешение выдано." : "Запрос системного разрешения при включении.";
+    reminderPermission.textContent = permission === "denied" ? t("ui.permission_is_blocked_in_system_settings")
+      : !supported ? t("ui.unavailable_in_this_mode_on_iphone_open")
+      : !connected ? t("ui.connect_your_account_to_receive_notifications")
+      : permission === "granted" ? t("ui.system_permission_granted") : t("ui.system_permission_will_be_requested_when_you");
   }
 
   function pushSupported() {
@@ -4907,12 +4941,12 @@
     const settings = getSyncSettings({ silent: true });
     if (!settings) {
       reminderToggle.checked = false;
-      setReminderStatus("Сначала войди в аккаунт Crest.", "error");
+      setReminderStatus(t("ui.sign_in_to_your_crest_account_first"), "error");
       return;
     }
     if (!pushSupported()) {
       reminderToggle.checked = false;
-      setReminderStatus("На iPhone открой Crest с экрана Домой, затем попробуй снова.", "error");
+      setReminderStatus(t("ui.on_iphone_open_crest_from_the_home"), "error");
       return;
     }
 
@@ -4922,7 +4956,7 @@
         reminderToggle.checked = false;
         state.remindersEnabled = false;
         saveState({ skipCloud: true });
-        setReminderStatus("Разрешение не выдано. Его можно изменить в настройках уведомлений устройства.", "error");
+        setReminderStatus(t("ui.permission_not_granted_you_can_change_it"), "error");
         return;
       }
 
@@ -4940,12 +4974,12 @@
       await saveState({ skipCloud: true });
       await registerNotificationSubscription(subscription, settings);
       renderReminderSettings();
-      setReminderStatus("Уведомления включены на этом устройстве.", "ok");
+      setReminderStatus(t("ui.notifications_are_on_for_this_device"), "ok");
     } catch (error) {
       reminderToggle.checked = false;
       state.remindersEnabled = false;
       saveState({ skipCloud: true });
-      setReminderStatus("Не получилось включить уведомления. Проверь системное разрешение.", "error");
+      setReminderStatus(t("ui.could_not_enable_notifications_check_your_system"), "error");
     }
   }
 
@@ -4953,11 +4987,11 @@
     state.remindersEnabled = false;
     await saveState({ skipCloud: true });
     if (!await flushDisabledNotification()) {
-      setReminderStatus("Выключено на устройстве. Серверное отключение будет повторено при подключении.", "");
+      setReminderStatus(t("ui.off_on_this_device_crest_will_retry"), "");
       return;
     }
     renderReminderSettings();
-    setReminderStatus("Уведомления выключены на этом устройстве.", "");
+    setReminderStatus(t("ui.notifications_are_off_for_this_device"), "");
   }
 
   async function flushDisabledNotification() {
@@ -4995,7 +5029,7 @@
     await saveReminderValues();
     renderReminderSettings();
     setReminderStatus(getSyncSettings({ silent: true })
-      ? "Сохранено на устройстве. Сервер получит изменения после синхронизации." : "Сохранено на устройстве.", "ok");
+      ? t("ui.saved_on_this_device_the_server_will") : t("ui.saved_on_this_device"), "ok");
   }
 
   async function refreshReminderTimezone() {
@@ -5023,9 +5057,9 @@
       state.notificationEndpoint = subscription.endpoint;
       await persistProgress();
       await registerNotificationSubscription(subscription, settings);
-      if (options.showStatus) setReminderStatus("Настройки напоминаний обновлены.", "ok");
+      if (options.showStatus) setReminderStatus(t("ui.reminder_settings_updated"), "ok");
     } catch (error) {
-      if (options.showStatus) setReminderStatus("Не получилось обновить подписку. Проверь интернет.", "error");
+      if (options.showStatus) setReminderStatus(t("ui.could_not_update_the_subscription_check_your"), "error");
     }
   }
 
@@ -5037,23 +5071,24 @@
       morningTime: state.reminderMorning,
       eveningTime: state.reminderEvening,
       reminderDays: buildReminderDays(),
-      privacyMode: state.notificationPrivacy || "neutral"
+      privacyMode: state.notificationPrivacy || "neutral",
+      deviceLocale: i18n.resolve("system")
     });
   }
 
   async function sendTestNotification() {
     const settings = getSyncSettings({ silent: true });
     if (!settings || !state.remindersEnabled || !state.notificationEndpoint) {
-      setReminderStatus("Сначала включи уведомления на этом устройстве.", "error");
+      setReminderStatus(t("ui.turn_on_notifications_for_this_device_first"), "error");
       return;
     }
     testNotificationButton.disabled = true;
-    setReminderStatus("Отправляю тестовое уведомление...", "");
+    setReminderStatus(t("ui.sending_a_test_notification"), "");
     try {
       await cloudRequest("test_notification", settings, { endpoint: state.notificationEndpoint });
-      setReminderStatus("Тест отправлен. Уведомление должно появиться через несколько секунд.", "ok");
+      setReminderStatus(t("ui.test_sent_the_notification_should_appear_in"), "ok");
     } catch (error) {
-      setReminderStatus("Тест не отправился. Проверь подключение и разрешение.", "error");
+      setReminderStatus(t("ui.the_test_could_not_be_sent_check"), "error");
     } finally {
       testNotificationButton.disabled = false;
     }
@@ -5065,7 +5100,7 @@
   }
 
   function deviceName() {
-    return /iPhone|iPad|iPod/i.test(navigator.userAgent) ? "iPhone" : "Ноутбук";
+    return /iPhone|iPad|iPod/i.test(navigator.userAgent) ? "iPhone" : t("ui.laptop");
   }
 
   function urlBase64ToUint8Array(value) {
@@ -5076,12 +5111,7 @@
   }
 
   function dayWord(count) {
-    const lastTwo = count % 100;
-    const last = count % 10;
-    if (lastTwo >= 11 && lastTwo <= 14) return "дней";
-    if (last === 1) return "день";
-    if (last >= 2 && last <= 4) return "дня";
-    return "дней";
+    return i18n.plural("unit.day", count);
   }
 
   function streakLevelClass(streak) {
@@ -5094,17 +5124,17 @@
 
   function dayStatus(day, entry) {
     const done = day.tasks.filter((task) => entry.tasks[task.id]).length;
-    if (day.tasks.length > 0 && done === day.tasks.length) return { kind: "done", label: "Готово" };
-    if (done > 0) return { kind: "progress", label: "В процессе" };
-    return { kind: "not-started", label: "Не начато" };
+    if (day.tasks.length > 0 && done === day.tasks.length) return { kind: "done", label: t("ui.done") };
+    if (done > 0) return { kind: "progress", label: t("ui.in_progress_338") };
+    return { kind: "not-started", label: t("ui.not_started") };
   }
 
   function calendarDayStatus(day, entry) {
     const done = day.tasks.filter((task) => entry.tasks[task.id]).length;
     const total = day.tasks.length;
-    if (!total) return { kind: "unscheduled", label: "Нет задач", ratio: null };
-    if (done === total) return { kind: "done", label: "Все выполнено", ratio: 1 };
-    return { kind: "pending", label: `Выполнено ${done} из ${total}`, ratio: done / total };
+    if (!total) return { kind: "unscheduled", label: t("ui.no_tasks_340"), ratio: null };
+    if (done === total) return { kind: "done", label: t("ui.all_complete"), ratio: 1 };
+    return { kind: "pending", label: t("ui.of_completed_342", { p0: done, p1: total }), ratio: done / total };
   }
 
   function escapeAttribute(value) {
@@ -5239,21 +5269,21 @@
   }
 
   function reportProgressStorageError() {
-    setSyncStatus("Не удалось безопасно сохранить данные в браузере. Не закрывай эту вкладку; экспортируй локальную копию в настройках.", "error");
+    setSyncStatus(t("ui.could_not_safely_save_data_in_this"), "error");
     return false;
   }
 
   function showProgressConflict() {
     if (state.localSync?.conflict?.kind === "reminders") {
-      setSyncStatus("Синхронизация приостановлена: выбери настройки напоминаний в разделе «Данные». Обе версии сохранены.", "error");
+      setSyncStatus(t("ui.sync_paused_choose_reminder_settings_in_data"), "error");
       renderPreferenceNotice();
       return false;
     }
     if (state.localSync?.conflict?.kind === "rest") {
-      setSyncStatus("Синхронизация приостановлена: конфликт отдыха. Открой Настройки → Данные. Локальная правка сохранена.", "error");
+      setSyncStatus(t("ui.sync_paused_conflicting_rest_periods_go_to"), "error");
       return false;
     }
-    setSyncStatus("Синхронизация приостановлена: результат старой отправки неизвестен. Локальные данные сохранены.", "error");
+    setSyncStatus(t("ui.sync_paused_the_outcome_of_an_earlier"), "error");
     return false;
   }
 
@@ -5266,7 +5296,7 @@
       openRestSyncConflict();
       return false;
     }
-    if (!window.confirm("Загрузить облачную версию? Текущие записи останутся в отдельной локальной резервной копии.")) return false;
+    if (!window.confirm(t("ui.load_the_cloud_version_your_current_records"))) return false;
     return withProgressCloudLock(async () => {
       const settings = getSyncSettings({ silent: true });
       if (!settings) return false;
@@ -5279,7 +5309,7 @@
         const confirmed = normalizeSyncSnapshot(cloud.payload);
         if (!applyMergedProgress(state.localSync.confirmed, confirmed, exportProgressState(), false,
           cloud.updatedAt, cloud.revision, { confirmed })) return false;
-        setSyncStatus("Облачная версия загружена. Локальная копия сохранена в истории.", "ok");
+        setSyncStatus(t("ui.cloud_version_loaded_the_local_backup_is"), "ok");
         return true;
       });
     });
@@ -5289,11 +5319,11 @@
     const node = preferenceNotice;
     if (!node) return;
     const conflict = state.localSync?.conflict?.kind === "reminders";
-    const labels = { theme: "тема", accent: "акцент", haptics: "тактильная отдача" };
+    const labels = { theme: t("ui.theme"), accent: t("ui.accent"), haptics: t("ui.haptics"), uiLanguage: t("settings.language") };
     const changed = (state.localSync?.cosmeticNotice || []).map(key => labels[key]).filter(Boolean);
     node.hidden = !conflict && !changed.length;
-    node.querySelector("span").textContent = conflict ? "Конфликт настроек напоминаний"
-      : changed.length ? `Оформление обновлено при синхронизации: ${changed.join(", ")}.` : "";
+    node.querySelector("span").textContent = conflict ? t("ui.reminder_settings_conflict")
+      : changed.length ? t("ui.appearance_updated_during_sync", { p0: changed.join(", ") }) : "";
     node.querySelector("[data-review-preferences]").hidden = !conflict;
     node.querySelector("[data-dismiss-preferences]").hidden = conflict;
   }
@@ -5301,18 +5331,18 @@
   function openReminderSyncConflict() {
     const reviewed = state.localSync?.conflict;
     if (reviewed?.kind !== "reminders") return;
-    const labels = { reminderTimezone: "Часовой пояс", reminderMorning: "Первое напоминание",
-      reminderEvening: "Второе напоминание", notificationPrivacy: "Экран блокировки" };
+    const labels = { reminderTimezone: t("ui.time_zone"), reminderMorning: t("ui.first_reminder"),
+      reminderEvening: t("ui.second_reminder"), notificationPrivacy: t("ui.lock_screen") };
     const value = (key, raw) => key === "notificationPrivacy"
-      ? raw === "detailed" ? "Показывать названия" : "Без названий задач" : raw || "—";
+      ? raw === "detailed" ? t("ui.show_task_names") : t("ui.hide_task_names") : raw || "—";
     const list = (values) => reviewed.keys.map(key =>
       `<div><dt>${labels[key]}</dt><dd>${escapeHtml(value(key, values[key]))}</dd></div>`).join("");
-    showOrganizerDialog("Конфликт напоминаний", `<div class="organizer-form">
-      <p>Другие изменения не будут отменены.</p>
-      <section><strong>На этом устройстве</strong><dl>${list(state)}</dl></section>
-      <section><strong>${reviewed.sharedTab ? "В другой вкладке" : "В облаке"}</strong><dl>${list(reviewed.remote)}</dl></section>
-      <button type="button" class="secondary-button" data-reminder-resolution="local">Оставить эти настройки</button>
-      <button type="button" class="secondary-button" data-reminder-resolution="remote">${reviewed.sharedTab ? "Взять настройки другой вкладки" : "Взять облачные настройки"}</button>
+    showOrganizerDialog(t("ui.reminder_conflict"), `<div class="organizer-form">
+      <p>${t("ui.other_changes_will_be_kept")}</p>
+      <section><strong>${t("ui.on_this_device")}</strong><dl>${list(state)}</dl></section>
+      <section><strong>${reviewed.sharedTab ? t("ui.in_the_other_tab") : t("ui.in_the_cloud")}</strong><dl>${list(reviewed.remote)}</dl></section>
+      <button type="button" class="secondary-button" data-reminder-resolution="local">${t("ui.keep_these_settings")}</button>
+      <button type="button" class="secondary-button" data-reminder-resolution="remote">${reviewed.sharedTab ? t("ui.use_the_other_tab_s_settings") : t("ui.use_cloud_settings")}</button>
       <p role="status"></p></div>`);
     const local = progressSync.reminderValues(state);
     organizerDialog.querySelectorAll("[data-reminder-resolution]").forEach(button => {
@@ -5326,7 +5356,7 @@
           }
         } catch { /* The saved conflict remains available for another attempt. */ }
         const status = organizerDialog.querySelector("[role=status]");
-        if (status) status.textContent = "Не удалось подтвердить выбор. Проверь подключение и открой окно заново. Данные сохранены.";
+        if (status) status.textContent = t("ui.could_not_confirm_the_choice_check_your");
       };
     });
   }
@@ -5365,14 +5395,14 @@
     const conflict = state.localSync?.conflict;
     if (conflict?.kind !== "rest") return;
     const label = (periods) => conflict.ids.map((id) => periods[id]).filter(Boolean)
-      .map((p) => escapeHtml(`${p.start} — ${p.end}${p.cancelled ? " (отменён)" : ""}`)).join("<br>") || "Нет периода";
-    showOrganizerDialog("Конфликт отдыха", `<div class="organizer-form">
-      <p>Синхронизация приостановлена. Выбери, какие изменения отдыха сохранить.</p>
-      <p><strong>На этом устройстве</strong><br>${label(conflict.local)}</p>
-      <p><strong>${conflict.sharedTab ? "В другой вкладке" : "В облаке"}</strong><br>${label(conflict.remote)}</p>
-      <button type="button" class="secondary-button" data-rest-resolution="local">Оставить вариант с этого устройства</button>
-      <button type="button" class="secondary-button" data-rest-resolution="remote">Оставить ${conflict.sharedTab ? "вариант другой вкладки" : "облачный вариант"}</button>
-      <button type="button" class="secondary-button" data-rest-resolution="baseline">Отменить конфликтующие правки</button>
+      .map((p) => escapeHtml(`${p.start} — ${p.end}${p.cancelled ? t("ui.cancelled") : ""}`)).join("<br>") || t("ui.no_rest_period");
+    showOrganizerDialog(t("ui.rest_conflict"), `<div class="organizer-form">
+      <p>${t("ui.sync_is_paused_choose_which_rest_changes")}</p>
+      <p><strong>${t("ui.on_this_device")}</strong><br>${label(conflict.local)}</p>
+      <p><strong>${conflict.sharedTab ? t("ui.in_the_other_tab") : t("ui.in_the_cloud")}</strong><br>${label(conflict.remote)}</p>
+      <button type="button" class="secondary-button" data-rest-resolution="local">${t("ui.keep_this_device_s_version")}</button>
+      <button type="button" class="secondary-button" data-rest-resolution="remote">${t("ui.keep", { p3: conflict.sharedTab ? t("ui.the_other_tab_s_version") : t("ui.the_cloud_version") })}</button>
+      <button type="button" class="secondary-button" data-rest-resolution="baseline">${t("ui.discard_conflicting_edits")}</button>
       <p role="status" data-rest-resolution-status></p></div>`);
     organizerDialog.querySelectorAll("[data-rest-resolution]").forEach((button) => {
       button.disabled = !progressSync.resolveRestPeriods(conflict.proposed, conflict.ids, conflict[button.dataset.restResolution]);
@@ -5386,7 +5416,7 @@
           }
         } catch {}
         const status = organizerDialog.querySelector("[data-rest-resolution-status]");
-        if (status) status.textContent = "Не удалось подтвердить выбор. Проверь соединение и открой окно заново. Данные сохранены.";
+        if (status) status.textContent = t("ui.could_not_confirm_the_choice_check_your_378");
       };
     });
   }
@@ -5437,7 +5467,7 @@
     const prepared = reviewed.sharedTab && localPreview ? await prepare() : await withProgressCloudLock(prepare);
     if (!prepared) return false;
     if (!localPreview) {
-      setSyncStatus("Выбор сохранён на устройстве. Ожидает синхронизации.", "busy");
+      setSyncStatus(t("ui.choice_saved_on_this_device_waiting_to"), "busy");
       await pushCloudState();
     }
     return true;
@@ -5450,8 +5480,25 @@
   }
 
   function formatDate(date) {
-    return `${date.getDate()} ${monthNames[date.getMonth()]}`;
+    return i18n.date(date, { day: "numeric", month: "long" });
   }
+
+  function formatFullDate(date) {
+    return i18n.language() === "ru" ? `${formatDate(date)} ${date.getFullYear()}`
+      : i18n.date(date, { day: "numeric", month: "long", year: "numeric" });
+  }
+
+  function capitalized(label) {
+    return label[0].toLocaleUpperCase(i18n.language()) + label.slice(1);
+  }
+
+  function weekdayLabel(date) { return capitalized(i18n.date(date, { weekday: "long" })); }
+  function monthLabel(date) { return capitalized(i18n.date(date, { month: "long" })); }
+
+  window.addEventListener("languagechange", () => {
+    if (state.uiLanguage === "system") renderSyncedProgress();
+    void refreshNotificationSubscription();
+  });
 
   function mondayIndex(date) {
     return (date.getDay() + 6) % 7;
@@ -5467,7 +5514,7 @@
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("sw.js?v=2.0-dev.24").then((registration) => registration.update()).catch(() => {});
+      navigator.serviceWorker.register("sw.js?v=2.0-dev.25").then((registration) => registration.update()).catch(() => {});
     });
   }
 })();

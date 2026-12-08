@@ -18,6 +18,8 @@ jobs:
           node-version: 22
       - run: node --check script.js
       - run: node --check appearance-init.js
+      - run: node --check messages.js
+      - run: node --check i18n.js
       - run: node --check settings.js
       - run: node --check progress-sync.js
       - run: node --check supabase/functions/_shared/organizer.js

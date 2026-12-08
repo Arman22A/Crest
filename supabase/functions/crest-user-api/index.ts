@@ -2,6 +2,7 @@ import { createSupabaseContext } from "npm:@supabase/server@1.4.1";
 import webpush from "npm:web-push@3.6.7";
 import { corsHeaders, jsonResponse, methodNotAllowed, preflight, publicError } from "../_shared/http.ts";
 import { serverSecrets } from "../_shared/server-secrets.ts";
+import { testPushCopy } from "../_shared/reminders.ts";
 import {
   HttpError,
   readJsonRequest,
@@ -123,6 +124,7 @@ async function subscribe(
     eveningTime: string;
     reminderDays: Record<string, unknown>;
     privacyMode: "neutral" | "detailed";
+    deviceLocale: "ru" | "en";
   },
   headers: HeadersInit
 ) {
@@ -143,6 +145,8 @@ async function subscribe(
     evening_time: confirmed.reminderEvening || input.eveningTime,
     reminder_days: input.reminderDays,
     privacy_mode: confirmed.notificationPrivacy || input.privacyMode,
+    device_locale: input.deviceLocale,
+    notification_locale: confirmed.uiLanguage === "system" ? input.deviceLocale : confirmed.uiLanguage === "en" ? "en" : "ru",
     enabled: true,
     updated_at: new Date().toISOString()
   };
@@ -160,7 +164,7 @@ async function unsubscribe(supabase: any, endpoint: string, headers: HeadersInit
 async function testNotification(supabase: any, supabaseAdmin: any, endpoint: string, headers: HeadersInit) {
   const { data, error } = await supabase
     .from("push_subscriptions")
-    .select("subscription")
+    .select("subscription,notification_locale")
     .eq("endpoint", endpoint)
     .eq("enabled", true)
     .maybeSingle();
@@ -168,8 +172,7 @@ async function testNotification(supabase: any, supabaseAdmin: any, endpoint: str
   if (!data) throw new HttpError(404, "NOT_FOUND", "Subscription not found");
 
   await sendPush(supabaseAdmin, data.subscription, {
-    title: "Crest работает",
-    body: "Тестовое уведомление доставлено. Напоминания готовы.",
+    ...testPushCopy(data.notification_locale),
     tag: "crest-test",
     incompleteCount: 0,
     url: appUrl()

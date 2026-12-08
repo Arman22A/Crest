@@ -18,7 +18,7 @@
   const changedBoth = (base, remote, local) => !equal(base, remote) && !equal(base, local) && !equal(remote, local);
   const reminderConflicts = (base, remote, local) => reminderGroups.filter(group => changedBoth(
     select(base, group), select(remote, group), select(local, group))).flat();
-  const cosmeticOverrides = (base, remote, local) => ["theme", "accent", "haptics"].filter(key =>
+  const cosmeticOverrides = (base, remote, local) => ["theme", "accent", "haptics", "uiLanguage"].filter(key =>
     changedBoth(own(base, key), own(remote, key), own(local, key)));
   function resolveReminderValues(merged, keys, selected) {
     for (const key of keys) {

@@ -112,6 +112,8 @@ test("search index covers 3700 stored matches, chronological ordering, metadata 
   store.dayPlans[current] = { tasks: [makeTask("linked", { title: "Yoga", habitId: "auto" })] };
   const state = { habitMarksV2: {}, useStarterTemplate: false };
   const context = { state, organizer, calendars: () => [{ id: "tasks", name: "Дела" }],
+    categoryName: (item) => item.name, calendarName: (item) => item?.name || "",
+    taskTypeById: (id) => ({ name: id === "work" ? "Работа" : "Привычки" }),
     taskTypes: () => [{ id: "work", name: "Работа" }, { id: "habit", name: "Привычки" }],
     habitFrequencyLabel: () => "Ежедневно", allHabits: () => [auto, archived],
     calendarStore: () => store, isDateKey: () => true, plannedDays: [], legacyHabitId: (_, task) => task.habitId,

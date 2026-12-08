@@ -4,6 +4,8 @@ import test from "node:test";
 import vm from "node:vm";
 import { validateProgressPayload } from "../supabase/functions/_shared/validation.ts";
 import "../progress-sync.js";
+import "../messages.js";
+import "../i18n.js";
 import "../supabase/functions/_shared/organizer.js";
 
 const source = readFileSync(new URL("../script.js", import.meta.url), "utf8");
@@ -37,6 +39,7 @@ function harness(disk, rpc, { preview = false } = {}) {
   let busy, status;
   const noop = () => {};
   const context = {
+    i18n: globalThis.CrestI18n, t: globalThis.CrestI18n.t, document: { documentElement: {}, querySelectorAll: () => [] },
     state, storageKey: userKey, bootstrapUserId: preview ? null : "test", localPreview: preview,
     navigator: { locks: sharedLocks(disk) }, sharedProgressText, tabSnapshot: structuredClone(state),
     progressSync: globalThis.CrestProgressSync, organizer: globalThis.CrestOrganizer, structuredClone, calendarBlue: "#286fb4",
@@ -100,6 +103,30 @@ function v1() {
     contentStudio: { name: "Archive", items: [], templates: [], platforms: [], pillars: [] }
   };
 }
+
+test("offline language change survives restart and reaches a second device with schedule intact", async () => {
+  const firstDisk = new Map(), secondDisk = new Map();
+  const normalized = harness(new Map([[userKey, JSON.stringify(v1())]]), null, { preview: true }).exportProgressState();
+  const rpc = rpcServer(normalized);
+  let online = true;
+  const network = (...args) => online ? rpc(...args) : Promise.reject(new Error("Offline"));
+  const first = harness(firstDisk, network);
+  const second = harness(secondDisk, rpc);
+  await first.pullCloudState();
+  await second.pullCloudState();
+  const original = JSON.parse(JSON.stringify(second.state.calendarData));
+  online = false;
+  first.state.uiLanguage = "en";
+  await first.saveState();
+  assert.equal(await first.pushCloudState({ auto: true }), false);
+  const reopened = harness(firstDisk, network);
+  assert.equal(reopened.state.uiLanguage, "en");
+  online = true;
+  assert.equal(await reopened.pushCloudState(), true);
+  await second.pullCloudState();
+  assert.equal(second.state.uiLanguage, "en");
+  assert.deepEqual(JSON.parse(JSON.stringify(second.state.calendarData)), original);
+});
 
 test("V1 migration, JSON export, restore and re-migration preserve historical data without starter tasks", async () => {
   const legacy = v1();
