@@ -64,3 +64,21 @@ end;
 $$;
 revoke all on function public.crest_restore_progress(uuid,uuid,uuid,text,bigint,jsonb) from public, anon, authenticated;
 grant execute on function public.crest_restore_progress(uuid,uuid,uuid,text,bigint,jsonb) to service_role;
+
+-- Share the same account row lock so manual requests cannot race the restore quota.
+create or replace function public.crest_create_backup() returns bigint
+language plpgsql security definer set search_path = '' as $$
+declare saved public.progress_sync%rowtype;
+declare backup bigint;
+begin
+  if not private.is_crest_owner() then raise insufficient_privilege; end if;
+  select * into saved from public.progress_sync p where p.user_id = auth.uid() for update;
+  if not found then return null; end if;
+  if (select count(*) from private.crest_backups b where b.user_id = auth.uid() and b.kind = 'manual') >= 50 then
+    raise exception 'Manual backup limit reached';
+  end if;
+  insert into private.crest_backups(user_id,kind,bucket,payload)
+    values(auth.uid(),'manual',(now() at time zone 'UTC')::date,saved.payload) returning id into backup;
+  return backup;
+end;
+$$;

@@ -4027,11 +4027,13 @@
 
   async function createDeviceBackup({ safety = false } = {}) {
     captureActiveNotesDraft();
-    await readSharedProgress();
-    const backup = organizerBackupEnvelope();
-    if (!safety && !validOrganizerBackup(backup.payload)) return false;
-    await window.CrestBackupStorage.save(storageKey, crypto.randomUUID(), { ...backup, safety });
-    return true;
+    return updateSharedProgress(async () => {
+      if (bootstrapUserId && !getSyncSettings({ silent: true })) return false;
+      const backup = organizerBackupEnvelope();
+      if (!safety && !validOrganizerBackup(backup.payload)) return false;
+      await window.CrestBackupStorage.save(storageKey, crypto.randomUUID(), { ...backup, safety });
+      return true;
+    });
   }
 
   function readRestoreOperation() {
@@ -4062,7 +4064,7 @@
       return withProgressCloudLock(async () => {
         await readSharedProgress();
         if (readRestoreOperation()) return "unknown";
-        if (state.localSync?.pending || !state.cloudRevision) return false;
+        if (state.localSync?.pending || !state.cloudRevision) throw new Error("Unconfirmed current progress");
         const syncSettings = getSyncSettings({ silent: true });
         const operationId = crypto.randomUUID();
         const baseRevision = state.cloudRevision;

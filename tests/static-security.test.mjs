@@ -90,6 +90,7 @@ test("device-data deletion is gated by cloud save and notification revocation", 
   assert.ok(deletion > secureLogout.indexOf("await pushCloudState"));
   assert.ok(deletion > secureLogout.indexOf("await revokeDeviceNotification"));
   assert.ok(deletion > secureLogout.indexOf("state.localSync?.pending"));
+  assert.ok(secureLogout.indexOf("await window.CrestBackupStorage.clear(storageKey)") > secureLogout.indexOf("await authClient.auth.signOut"));
   const revocation = client.slice(client.indexOf("async function revokeDeviceNotification"), client.indexOf("async function saveProfileName"));
   assert.match(revocation, /let serverRevoked = true/);
   assert.match(revocation, /let browserRevoked = true/);
