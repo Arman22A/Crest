@@ -238,6 +238,7 @@ async function seriesAndMotion(browser, engine) {
       await shot(a.p,"before-midnight-"+motion+"-"+engine,".topbar");
       await a.p.clock.fastForward(61_000);
       assert.equal(await a.p.locator(".day-cell.is-today").getAttribute("data-date"),"2026-12-08");
+      await a.p.clock.runFor(450);
       assert.equal(await a.p.locator("#topStreakScore").textContent(),"7");
       const effect = await a.p.locator("#streakFlame").evaluate(n=>{
         const flame = n.getAnimations().find(x=>x.animationName==="streak-burn");
@@ -246,14 +247,13 @@ async function seriesAndMotion(browser, engine) {
         if (flame) { flame.pause(); flame.currentTime = 396; }
         if (sparks) { sparks.pause(); sparks.currentTime = 450; }
         return { glow:getComputedStyle(n).filter, sparks:getComputedStyle(group).fill,
-          animation:Boolean(flame && sparks), number:document.querySelector("#topStreakScore").getAnimations().length,
+          animation:Boolean(flame && sparks),
           fillTransition:getComputedStyle(n.querySelector("path")).transitionDuration };
       });
       assert.equal(effect.sparks, "rgb(142, 215, 255)");
-      if (motion === "reduce") assert.deepEqual([effect.animation,effect.number,effect.fillTransition],[false,0,"0s"]);
+      if (motion === "reduce") assert.deepEqual([effect.animation,effect.fillTransition],[false,"0s"]);
       else {
         assert.equal(effect.animation,true);
-        assert.equal(effect.number,1);
         assert.match(effect.glow,/67, 139, 250/);
         await shot(a.p,"blue-animation-"+engine,".topbar");
       }

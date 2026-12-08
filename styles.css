@@ -2720,7 +2720,7 @@ html[data-theme] .planner-calendar .calendar-grid .day-cell.is-selected .day-num
   pointer-events: none;
 }
 .day-ring-track { stroke: var(--line); }
-.day-ring-value { stroke: var(--blue); transition: stroke-dasharray 500ms ease; }
+.day-ring-value { stroke: var(--blue); }
 
 .task-time-fields, .task-conflict-actions {
   display: grid;
@@ -2750,9 +2750,6 @@ html[data-theme] .planner-calendar .calendar-grid .day-cell.is-selected .day-num
   .planner-calendar .calendar-grid .day-number { width: 34px; height: 34px; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .day-ring-value { transition: none; }
-}
 
 :root {
   --accent-blue: #3569dc;
@@ -2822,7 +2819,9 @@ html[data-theme="dark"] {
 [data-accent-choice="red"] { --swatch: var(--accent-red); }
 [data-accent-choice="green"] { --swatch: var(--accent-green); }
 @media (prefers-reduced-motion: no-preference) {
-  body, .calendar-panel, .calendar-rail, .task-panel, .profile-panel {
+  .theme-fade :is(body, .topbar, .organizer-nav, .organizer-page, .calendar-panel, .calendar-rail,
+    .schedule-task-actions, .organizer-dialog, .task-panel, .profile-panel, .settings-row, .settings-switch,
+    input, select, textarea) {
     transition: background-color 450ms ease, color 450ms ease, border-color 450ms ease;
   }
 }
@@ -2929,16 +2928,12 @@ html[data-theme="dark"] {
 .analytics-chart:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 @media (prefers-reduced-motion: no-preference) {
   .organizer-layout:not(.rail-dragging) { transition: grid-template-columns 220ms ease-out; }
-  .organizer-page:not([hidden]) { animation: organizer-fade 300ms ease; }
-  .chart-performance-line { animation: organizer-draw 1200ms ease backwards; }
-  @keyframes organizer-fade { from { opacity: .6; } }
-  @keyframes organizer-draw { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
   #headerStreak .streak-celebrate { transform-origin: center bottom; animation: streak-burn 1800ms ease; }
   .streak-celebrate .flame-sparks { animation: streak-sparks 1800ms ease; }
   @keyframes streak-burn {
-    22% { transform: scale(1.05, 1.22) rotate(-4deg); filter: drop-shadow(0 0 6px var(--flame-outer)); }
-    45% { transform: scale(.99, 1.1) rotate(3deg); }
-    75% { transform: scale(1.01, 1.05) rotate(-1deg); }
+    22% { transform: scale(1.13, 1.55); filter: drop-shadow(0 0 7px var(--flame-outer)); }
+    45% { transform: scale(1.06, 1.28); filter: drop-shadow(0 0 3px var(--flame-outer)); }
+    75% { transform: scale(1.01, 1.06); }
   }
   @keyframes streak-sparks { 12% { opacity: 0; } 25% { opacity: 1; } 85% { opacity: 0; transform: translateY(-18px); } }
 }
@@ -3024,6 +3019,7 @@ html:is([data-accent="gold"], [data-accent="sky"]) .habit-history-grid button[ar
 .schedule-task-actions button:last-child { color: var(--coral); border-bottom: 0; }
 .schedule-task-actions button:hover { color: var(--accent); }
 .schedule-task-actions button:last-child:hover { background: var(--coral-soft); }
+.schedule-task-actions[data-menu-exit] { z-index: 30; pointer-events: none; }
 .task-panel .task-editor-header .eyebrow { display: none; }
 .task-panel .task-editor-header h2, .organizer-editor-screen .organizer-dialog-head h2, .organizer-search .organizer-dialog-head h2 { font-size: 24px; font-weight: 700; }
 .task-panel .task-editor-header h2:focus { outline: none; }
@@ -3088,6 +3084,36 @@ html:is([data-accent="gold"], [data-accent="sky"]) .calendar-period-tabs button[
 .day-schedule .check-button::before { border-color: var(--muted); }
 .day-schedule .task-row.done .check-button::before { background: var(--accent); border-color: var(--accent); }
 .day-schedule .task-row.done .check-button::after { content: ""; position: absolute; width: 8px; height: 4px; border: solid #fff; border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }
+@media (prefers-reduced-motion: no-preference) {
+  .day-schedule .check-button.completion-pulse::before {
+    animation: completion-pulse 320ms ease, completion-fill 320ms ease;
+  }
+  .day-schedule .check-button.completion-pulse::after { animation: completion-tick 320ms ease; }
+  .habit-history-grid .completion-pulse { animation: completion-pulse 320ms ease; }
+  @keyframes completion-pulse { 50% { transform: scale(1.18); } }
+  @keyframes completion-fill { 0%, 12% { background-color: transparent; border-color: var(--muted); } }
+  @keyframes completion-tick { 0%, 30% { opacity: 0; } 62% { opacity: 1; } }
+}
+@supports (transition-behavior: allow-discrete) and (overlay: auto) {
+  @media (prefers-reduced-motion: no-preference) {
+    .schedule-task-actions {
+      opacity: 0;
+      transform: scale(.96);
+      pointer-events: none;
+      transition: opacity 180ms ease, transform 180ms ease,
+        display 180ms allow-discrete, overlay 180ms allow-discrete;
+    }
+    .schedule-task-actions:popover-open {
+      opacity: 1;
+      transform: none;
+      pointer-events: auto;
+      transition-duration: 280ms;
+    }
+    @starting-style {
+      .schedule-task-actions:popover-open { opacity: 0; transform: scale(.96); }
+    }
+  }
+}
 .task-challenge-tag { display: inline-block; vertical-align: middle; width: 12px; height: 16px; background: url("assets/figma/task-bolt.svg") center no-repeat; }
 .rest-banner { gap: 14px; background: transparent; padding: 50px 0 28px; text-align: center; }
 .rest-banner .rest-illustration { width: 112px; margin-bottom: 14px; color: color-mix(in srgb, var(--accent) 45%, var(--muted)); }

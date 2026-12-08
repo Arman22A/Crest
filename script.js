@@ -57,6 +57,7 @@
   let compareStart = "";
   let compareEnd = "";
   let lastDisciplineStreak = null;
+  let streakCountFrame = 0;
   let backgroundedAt = null;
   let backgroundedTick = null;
   let screenLocked = false;
@@ -224,11 +225,64 @@
   const saveCalendarButton = document.querySelector("#saveCalendarButton");
   const deleteCalendarButton = document.querySelector("#deleteCalendarButton");
   const planningSpace = document.querySelector("#planningSpace");
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const activeMotion = new WeakMap();
+  const liveMotion = new Set();
+  reducedMotion.addEventListener("change", (event) => {
+    if (!event.matches) return;
+    liveMotion.forEach((animation) => animation.cancel());
+    if (!streakCountFrame) return;
+    cancelAnimationFrame(streakCountFrame);
+    streakCountFrame = 0;
+    topStreakScore.textContent = lastDisciplineStreak;
+  });
+  function playMotion(element, frames, duration, easing = "ease-out") {
+    if (!element) return;
+    activeMotion.get(element)?.cancel();
+    if (reducedMotion.matches || !element.animate) return;
+    const motion = element.animate(frames, { duration, easing });
+    activeMotion.set(element, motion);
+    liveMotion.add(motion);
+    const cleanup = () => liveMotion.delete(motion);
+    void motion.finished.then(cleanup, cleanup);
+    return motion;
+  }
+  function slidePage(element, direction = 1) {
+    playMotion(element, [{ transform: `translateX(${16 * direction}px)` }, { transform: "none" }], 300);
+  }
+  const nativePopoverMotion = CSS.supports("transition-behavior", "allow-discrete") && CSS.supports("overlay", "auto");
+  if (!nativePopoverMotion) {
+    for (const menu of [dateActions, taskActions]) {
+      menu.addEventListener("beforetoggle", (event) => {
+        menu.parentElement.querySelector(`[data-menu-exit="${menu.id}"]`)?.remove();
+        if (reducedMotion.matches || appRoot.inert) return;
+        if (event.newState === "open") {
+          playMotion(menu, [{ opacity: 0, transform: "scale(.96)" }, { opacity: 1, transform: "none" }], 280, "ease");
+          return;
+        }
+        // Keep only an inert visual copy; the native menu closes and restores focus immediately.
+        const bounds = menu.getBoundingClientRect();
+        const copy = menu.cloneNode(true);
+        copy.removeAttribute("id");
+        copy.removeAttribute("popover");
+        copy.setAttribute("aria-hidden", "true");
+        copy.dataset.menuExit = menu.id;
+        copy.inert = true;
+        Object.assign(copy.style, { left: `${bounds.left}px`, top: `${bounds.top}px` });
+        menu.after(copy);
+        const animation = playMotion(copy, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(.96)" }], 180, "ease");
+        if (animation) void animation.finished.then(() => copy.remove(), () => copy.remove());
+        else copy.remove();
+      });
+    }
+  }
   // Reuse the existing day editor and storage bindings in the calendar flow.
   document.querySelector("#scheduleSlot").appendChild(dayModal);
   document.querySelector("#headerStreak").appendChild(topStreakScore.closest(".streak-chip"));
   document.querySelectorAll("[data-organizer-page]").forEach((button) => {
-    button.addEventListener("click", () => showOrganizerPage(button.dataset.organizerPage));
+    button.addEventListener("click", () => {
+      if (organizerPage !== button.dataset.organizerPage) showOrganizerPage(button.dataset.organizerPage);
+    });
   });
   document.querySelector("#openOrganizerSearch").addEventListener("click", openOrganizerSearch);
   document.querySelector("#openRailSearch").addEventListener("click", openOrganizerSearch);
@@ -362,6 +416,7 @@
   const settings = window.CrestSettings.mount(settingsSpace, {
     state, localPreview, escapeHtml, authClient, account: () => !screenLocked && currentSession,
     setTheme: (theme) => applyTheme(theme, { save: true }), setAccent: (accent) => applyAccent(accent, { save: true }),
+    slidePage,
     setLanguage: (language) => {
       state.uiLanguage = i18n.normalize(language);
       const currentLanguage = i18n.language();
@@ -2022,6 +2077,8 @@
   function renderCalendar() {
     cancelCalendarPress();
     renderDateSelection();
+    const previousRings = new Map([...calendarGrid.querySelectorAll(".day-ring-value")].map((ring) =>
+      [ring.closest("[data-date]").dataset.date, ring.getAttribute("stroke-dasharray")]));
     calendarScaleInput.value = calendarScale;
     document.querySelectorAll("[data-calendar-scale]").forEach((button) => {
       button.setAttribute("aria-pressed", String(calendarScale === button.dataset.calendarScale));
@@ -2095,6 +2152,12 @@
         }
       });
       calendarGrid.appendChild(button);
+      const ring = button.querySelector(".day-ring-value");
+      const previous = previousRings.get(day.key);
+      if (ring && previous !== ring.getAttribute("stroke-dasharray") && (previous || ring.getAttribute("stroke-dasharray") !== "0 100")) {
+        playMotion(ring, [{ strokeDasharray: previous || "0 100" },
+          { strokeDasharray: ring.getAttribute("stroke-dasharray") }], 500);
+      }
     });
     if (calendarScale === "month") {
       const trailing = (7 - ((offset + dates.length) % 7)) % 7;
@@ -2216,10 +2279,7 @@
   }
 
   function animateCalendar(keyframes) {
-    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      calendarGrid.getAnimations().forEach((animation) => animation.cancel());
-      calendarGrid.animate(keyframes, { duration: 350, easing: "ease-out" });
-    }
+    playMotion(calendarGrid, keyframes, 350);
   }
 
   function goToToday() {
@@ -2552,6 +2612,9 @@
 
   function applyTheme(theme, options = {}) {
     const selectedTheme = appearance.theme(theme);
+    const root = document.documentElement;
+    if (!reducedMotion.matches && root.dataset.theme !== (selectedTheme === "dark" ||
+        (selectedTheme === "system" && systemTheme.matches) ? "dark" : "light")) root.classList.add("theme-fade");
     appearance.applyTheme(selectedTheme);
 
     themeChoices.forEach((button) => {
@@ -2692,7 +2755,8 @@
         </button>
         <button class="check-button" type="button" aria-pressed="${done}" aria-label="${done ? t("ui.mark_incomplete") : t("ui.complete_task")}: ${escapeAttribute(task.title)}"></button>
       `;
-      row.querySelector(".check-button").addEventListener("click", () => {
+      row.querySelector(".check-button").addEventListener("click", (event) => {
+        const keepFocus = event.detail === 0 || document.activeElement === event.currentTarget;
         haptic();
         const ownerEntry = ensureEntry(sourceDay.key, calendarId);
         ownerEntry.tasks[task.id] = !done;
@@ -2701,6 +2765,9 @@
         saveState();
         renderCalendar();
         renderStats();
+        const check = taskList.querySelector(`.task-row[data-task-id="${CSS.escape(task.id)}"][data-calendar-id="${CSS.escape(calendarId)}"] .check-button`);
+        if (keepFocus) check?.focus({ preventScroll: true });
+        if (!done && check?.getAttribute("aria-pressed") === "true") pulseCompletion(check);
       });
       const taskButton = row.querySelector(".task-content-button");
       row.dataset.taskId = task.id;
@@ -2855,6 +2922,7 @@
   }
 
   function showOrganizerPage(page) {
+    const changed = page !== organizerPage;
     taskActions.hidePopover?.();
     dateActions.hidePopover?.();
     if (page !== "calendar" && dateSelection) {
@@ -2878,8 +2946,19 @@
     if (page === "analytics") renderAnalytics();
     if (page === "calendar") renderCalendar();
     if (page === "settings") settings.open();
+    if (changed) {
+      playMotion({ calendar: planningSpace, habits: habitSpace, analytics: analyticsSpace, settings: settingsSpace }[page],
+        [{ opacity: 0 }, { opacity: 1 }], 300, "ease");
+    }
   }
 
+  function pulseCompletion(button) {
+    if (!button || reducedMotion.matches) return;
+    button.classList.add("completion-pulse");
+    button.addEventListener("animationend", (event) => {
+      if (event.animationName === "completion-pulse") button.classList.remove("completion-pulse");
+    });
+  }
   function bindOrganizerRail() {
     const handle = document.querySelector("#organizerRailHandle");
     const layout = handle.closest(".organizer-layout");
@@ -2943,10 +3022,14 @@
       card.className = "organizer-habit-card";
       card.innerHTML = `<button class="habit-open" type="button">${escapeHtml(item.name)}</button>
         <button class="icon-button habit-info" type="button" aria-label="${t("ui.details_for", { p1: escapeAttribute(item.name) })}" title="${t("ui.habit_details")}"></button>`;
-      card.querySelector(".habit-open").onclick = () => {
+      const open = card.querySelector(".habit-open");
+      open.dataset.habitId = item.id;
+      open.onclick = () => {
         openedHabitId = item.id;
         habitHistoryDate = formatKey(today);
         renderHabits();
+        slidePage(habitSpace);
+        habitSpace.querySelector("[data-habits-back]")?.focus({ preventScroll: true });
       };
       card.querySelector(".habit-info").onclick = () => openHabitInfo(item);
       cards.appendChild(card);
@@ -2974,7 +3057,12 @@
           `<button data-habit-scale="${value}" aria-pressed="${habitHistoryScale === value}">${name}</button>`).join("")}</div>
       <div class="habit-history-weekdays" aria-hidden="true">${[t("ui.mon"),t("ui.tue"),t("ui.wed"),t("ui.thu"),t("ui.fri"),t("ui.sat"),t("ui.sun")].map((item) => `<span>${item}</span>`).join("")}</div>
       <div class="habit-history-grid"></div>`;
-    habitSpace.querySelector("[data-habits-back]").onclick = () => { openedHabitId = null; renderHabits(); };
+    habitSpace.querySelector("[data-habits-back]").onclick = () => {
+      openedHabitId = null;
+      renderHabits();
+      slidePage(habitSpace, -1);
+      habitSpace.querySelector(`.habit-open[data-habit-id="${CSS.escape(habit.id)}"]`)?.focus({ preventScroll: true });
+    };
     habitSpace.querySelector("[data-habit-settings]").onclick = () => openHabitInfo(habit);
     habitSpace.querySelectorAll("[data-habit-scale]").forEach((button) => {
       button.onclick = () => { habitHistoryScale = button.dataset.habitScale; renderHabits(); };
@@ -2989,6 +3077,7 @@
       const future = key > current;
       const value = future ? 0 : habitValue(habit, key);
       button.type = "button";
+      button.dataset.habitDate = key;
       button.textContent = habitHistoryScale === "year" ? key.slice(5).replace("-", "/") : Number(key.slice(-2));
       button.setAttribute("aria-label", future ? t("ui.future_date", { p0: key }) : `${key}: ${value}`);
       button.setAttribute("aria-pressed", String(Boolean(rule && value >= rule.amount)));
@@ -3017,6 +3106,7 @@
     if (key > formatKey(today) || !rule || (habit.archivedAt && key >= habit.archivedAt)) return;
     const linked = storedAgendaRows(key).some(({ task, calendarId }) => legacyHabitId(calendarId, task) === habit.id);
     const manual = rule.mode === "manual" && !linked;
+    const keepFocus = habitSpace.contains(document.activeElement);
     const save = (amount) => {
       haptic();
       saveHabitResult(habit, key, rule, amount);
@@ -3024,6 +3114,9 @@
       if (organizerPage === "habits") renderHabits();
       else renderCalendar();
       renderStats();
+      const button = habitSpace.querySelector(`[data-habit-date="${key}"]`);
+      if (keepFocus && !organizerDialog.open) button?.focus({ preventScroll: true });
+      if (value < rule.amount && amount >= rule.amount) pulseCompletion(button);
     };
     if (rule.unit === "fact" && !manual) {
       save(value ? 0 : 1);
@@ -3039,6 +3132,7 @@
       event.preventDefault();
       save(Number(new FormData(form).get("amount")));
       organizerDialog.close();
+      habitSpace.querySelector(`[data-habit-date="${key}"]`)?.focus({ preventScroll: true });
     };
     const add = form.querySelector("[data-schedule-habit]");
     if (add) add.onclick = () => {
@@ -3071,6 +3165,7 @@
       `<div><dt>${label}</dt><dd>${escapeHtml(value || "—")}</dd></div>`).join("")}</dl>
       <button class="primary-button" type="button" data-edit-habit>${t("ui.edit_134")}</button>`);
     organizerDialog.classList.add("organizer-editor-screen");
+    slidePage(organizerDialog);
     organizerDialog.querySelector("[data-edit-habit]").onclick = () => openHabitSettings(habit);
   }
 
@@ -3096,6 +3191,7 @@
       <div class="organizer-form-actions"><button class="primary-button">${t("ui.save")}</button>
       ${habit && !habit.archivedAt ? "<button class=\"secondary-button\" type=\"button\" data-archive-habit>" + t("ui.archive") + "</button>" : ""}</div></form>`);
     organizerDialog.classList.add("organizer-editor-screen");
+    slidePage(organizerDialog);
     const form = organizerDialog.querySelector("[data-habit-form]");
     const field = (name) => form.elements.namedItem(name);
     field("title").value = habit?.name || "";
@@ -3201,6 +3297,14 @@
   }
 
   function renderAnalytics() {
+    const priorSeries = [...analyticsSpace.querySelectorAll(".analytics-series")].map((node) =>
+      ({ node, readout: node.nextElementSibling, key: node.dataset.seriesKey,
+        focused: node.contains(document.activeElement) }));
+    const chartMarkup = (series, dates, range = 0) => {
+      const key = JSON.stringify([range, i18n.language(), dates[0], dates.at(-1), series]);
+      const existing = priorSeries.findIndex((entry) => entry.key === key);
+      return existing === -1 ? performanceChart(series, dates, range, key) : `<div data-keep-chart="${existing}"></div>`;
+    };
     const periods = [["day",t("ui.day_153")],["week",t("ui.week_96")],["month",t("ui.month_97")],["quarter",t("ui.quarter_154")],["year",t("ui.year_98")],["all",t("ui.all_time")],["custom",t("ui.period_156")]];
     analyticsSpace.innerHTML = `<header class="organizer-section-head"><h2>${t("ui.analytics")}</h2>
       <button class="secondary-button compact-button" data-compare>${t("ui.compare")}</button></header>
@@ -3211,7 +3315,11 @@
       button.onclick = () => {
         const period = button.dataset.analyticsPeriod;
         if (period === "custom") startDateSelection("range");
-        else { analyticsPeriod = period; renderAnalytics(); }
+        else if (period !== analyticsPeriod) {
+          analyticsPeriod = period;
+          renderAnalytics();
+          analyticsSpace.querySelector(`[data-analytics-period="${period}"]`)?.focus({ preventScroll: true });
+        }
       };
     });
     analyticsSpace.querySelector("[data-compare]").onclick = () => startDateSelection("compareRange");
@@ -3299,7 +3407,7 @@
           <span data-kpi-delta="absolute" title="${t("ui.absolute_change")}">${t("ui.pp", { p1: signed(delta.absolute) })}</span>
           <span data-kpi-delta="relative" title="${delta.relative === null ? t("ui.relative_change_is_undefined_when_the_baseline") : t("ui.relative_change")}">${delta.relative === null ? "—" : signed(delta.relative) + "%"}</span>
         </span>` : ""}</div>
-        ${performanceChart(main.series, keys)}`, comparison ? `<div class="analytics-kpi-heading">${kpi(comparison.kpi)}</div>${performanceChart(comparison.series, compareKeys, 1)}` : "", "analytics-performance")}
+        ${chartMarkup(main.series, keys)}`, comparison ? `<div class="analytics-kpi-heading">${kpi(comparison.kpi)}</div>${chartMarkup(comparison.series, compareKeys, 1)}` : "", "analytics-performance")}
       ${block(t("ui.time_breakdown"), time(main), comparison ? time(comparison) : "")}
       ${block(t("ui.schedule_completion"), schedule(main, keys), comparison ? schedule(comparison, compareKeys) : "")}
       ${block(t("ui.overall_habit_plan"), habits(main), comparison ? habits(comparison) : "")}
@@ -3307,6 +3415,8 @@
       <p class="analytics-method-version">${t("ui.kpi_method", { p7: main.kpiMethodVersion })}</p>`;
     output.querySelectorAll("[data-chart-range]").forEach((chart) => {
       const index = Number(chart.dataset.chartRange);
+      playMotion(chart.querySelector(".chart-reveal"),
+        [{ clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0)" }], 1200, "linear");
       const series = index === 0 ? main.series : comparison.series;
       const dates = index === 0 ? keys : organizer.periodKeys(compareStart, compareEnd);
       const readout = chart.closest(".analytics-series").nextElementSibling;
@@ -3334,6 +3444,11 @@
           : Math.max(0, Math.min(series.length - 1, Math.max(0, point) + step)));
       };
     });
+    output.querySelectorAll("[data-keep-chart]").forEach((placeholder) => {
+      const { node, readout, focused } = priorSeries[placeholder.dataset.keepChart];
+      placeholder.replaceWith(node, readout);
+      if (focused) node.querySelector("[data-chart-range]").focus({ preventScroll: true });
+    });
     const clear = output.querySelector("[data-clear-comparison]");
     if (clear) clear.onclick = () => { compareStart = ""; compareEnd = ""; renderAnalytics(); };
   }
@@ -3351,7 +3466,7 @@
       <circle cx="60" cy="60" r="52" stroke="var(--line)"/>${arcs}</svg><div><strong>${value}</strong><small>${caption}</small></div></div>`;
   }
 
-  function performanceChart(series, keys, range = 0) {
+  function performanceChart(series, keys, range, key) {
     if (!series.some(Number.isFinite)) return "";
     let previous = null;
     const segments = [];
@@ -3366,15 +3481,16 @@
       previous = point;
     });
     const marks = [...new Set([0, .25, .5, .75, 1].map((fraction) => Math.round((keys.length - 1) * fraction)))];
-    const text = `<div class="analytics-series"><div class="analytics-axis-y" aria-hidden="true">${[100,75,50,25,0].map((value) => `<span>${value}</span>`).join("")}</div>
+    const text = `<div class="analytics-series" data-series-key="${escapeAttribute(key)}"><div class="analytics-axis-y" aria-hidden="true">${[100,75,50,25,0].map((value) => `<span>${value}</span>`).join("")}</div>
       <div class="analytics-series-panel"><svg class="analytics-chart" data-chart-range="${range}"
       viewBox="0 0 600 120" preserveAspectRatio="none" tabindex="0" role="slider" aria-label="${t("ui.date_on_the_personal_effectiveness_chart")}"
       aria-valuemin="1" aria-valuemax="${series.length}" aria-valuenow="1"
       aria-valuetext="${escapeAttribute(formatFullDate(dayForKey(keys[0]).date))} · ${Number.isFinite(series[0]) ? escapeAttribute(i18n.number(series[0], { maximumFractionDigits: 1 })) + "%" : t("ui.no_data")}">
       <path d="M0 10H600M0 35H600M0 60H600M0 85H600M0 110H600" class="chart-grid-line"/>
+      <g class="chart-reveal" style="transform-box: view-box">
       ${segments.map(([a, b]) => `<path pathLength="1" d="M${a.x} ${a.y}L${b.x} ${b.y}" class="chart-performance-line"
         data-direction="${Math.sign(a.y - b.y)}"/>`).join("")}
-      ${isolated.map(({ x, y }) => `<circle cx="${x}" cy="${y}" r="3"/>`).join("")}</svg>
+      ${isolated.map(({ x, y }) => `<circle cx="${x}" cy="${y}" r="3"/>`).join("")}</g></svg>
       <div class="analytics-axis-x" aria-hidden="true">${marks.map((index) => {
         const { date } = dayForKey(keys[index]);
         return `<span>${i18n.date(date, { day: "numeric", month: "short" })}</span>`;
@@ -3756,6 +3872,7 @@
     document.activeElement?.blur();
     for (const surface of document.querySelectorAll("dialog[open]")) surface.close();
     for (const surface of document.querySelectorAll("[popover]")) surface.hidePopover?.();
+    document.querySelectorAll("[data-menu-exit]").forEach((surface) => surface.remove());
     organizerSearch.replaceChildren();
     organizerDialog.replaceChildren();
     closeCalendarEditor();
@@ -4265,6 +4382,7 @@
     clearTaskScheduleFeedback();
     document.body.classList.add("modal-open");
     taskModal.classList.add("is-open");
+    slidePage(taskModal.querySelector(".task-panel"));
     taskModal.inert = false;
     taskModal.setAttribute("aria-hidden", "false");
     requestAnimationFrame(() => {
@@ -4648,15 +4766,33 @@
     sportScore.textContent = `${sportDone}/${sportTotal}`;
     const streakText = `${currentStreak} ${dayWord(currentStreak)}`;
     streakScore.textContent = streakText;
-    topStreakScore.textContent = currentStreak;
     topStreakScore.closest(".streak-chip").setAttribute("aria-label", t("ui.streak_292", { p0: streakText }));
-    streakFlame.className.baseVal = `flame-icon ${streakLevelClass(currentStreak)}`;
+    if (lastDisciplineStreak !== currentStreak) {
+      const start = Number(topStreakScore.textContent);
+      cancelAnimationFrame(streakCountFrame);
+      streakCountFrame = 0;
+      if (lastDisciplineStreak === null || !Number.isFinite(start) || reducedMotion.matches || start === currentStreak) {
+        topStreakScore.textContent = currentStreak;
+      } else {
+        const startedAt = performance.now();
+        const tick = (time) => {
+          const progress = Math.max(0, Math.min(1, (time - startedAt) / 450));
+          topStreakScore.textContent = Math.round(start + (currentStreak - start) * progress);
+          streakCountFrame = progress < 1 ? requestAnimationFrame(tick) : 0;
+        };
+        streakCountFrame = requestAnimationFrame(tick);
+      }
+      streakFlame.setAttribute("class", `flame-icon ${streakLevelClass(currentStreak)}`);
+    }
     if (lastDisciplineStreak !== null && currentStreak > lastDisciplineStreak) {
-      streakFlame.classList.remove("streak-celebrate");
-      void streakFlame.getBoundingClientRect();
-      streakFlame.classList.add("streak-celebrate");
-      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        topStreakScore.animate([{ opacity: 0.3 }, { opacity: 1 }], 450);
+      if (!reducedMotion.matches) {
+        streakFlame.classList.add("streak-celebrate");
+        const burn = streakFlame.getAnimations().find((motion) => motion.animationName === "streak-burn");
+        if (burn) {
+          burn.currentTime = 0;
+          streakFlame.querySelector(".flame-sparks")?.getAnimations().forEach((motion) => { motion.currentTime = 0; });
+          void burn.finished.then(() => streakFlame.classList.remove("streak-celebrate"), () => {});
+        }
       }
       haptic();
     }

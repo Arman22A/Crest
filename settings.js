@@ -155,6 +155,7 @@
 
     function change(next, { focus = true, message = "" } = {}) {
       if (!Object.hasOwn(pages, next)) return;
+      const previous = root.dataset.settingsPage;
       route = next;
       root.dataset.settingsPage = route;
       const [title, parent] = pages[route];
@@ -168,6 +169,7 @@
         <div class="settings-heading"><h2 id="settingsHeading" tabindex="-1">${esc(title)}</h2>${headerAction}</div>
         <div class="settings-body">${body}</div><p class="settings-status" role="status" hidden></p>`;
       app.mountPreferences?.(route, root.querySelector(".settings-body"));
+      if (previous && previous !== next) app.slidePage?.(root, pages[previous]?.[1] === next ? -1 : 1);
       if (message) status(message);
       if (focus) {
         window.scrollTo(0, 0);
@@ -689,7 +691,7 @@
     return { open, refreshLanguage() {
       ({ pages, accents, colors, locks, frequencies, kindLabels, modeLabels, scopes, operations, auditLabels } = labels());
       if (root.childElementCount) change(route, { focus: false });
-    }, close() { ++renderId; ephemeralKey = ""; draftImport = null; detail = null; prefs = null; agentData = null; logEntries = []; logMore = false; credentialCount = 0; devices = [];
+    }, close() { ++renderId; delete root.dataset.settingsPage; ephemeralKey = ""; draftImport = null; detail = null; prefs = null; agentData = null; logEntries = []; logMore = false; credentialCount = 0; devices = [];
       app.mountPreferences?.(null); root.replaceChildren(); } };
   }
 
