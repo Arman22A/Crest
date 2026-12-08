@@ -24,6 +24,10 @@ separately. Browser verification confirmed zero requests to production Supabase.
 | 17. Architecture | GitHub Pages frontend and existing Supabase infrastructure. DB and Edge checks run on an isolated GitHub runner. Production rollback rehearsal remains. |
 | 18. Release | Awaiting the remaining acceptance checks. Keep deployment coordinated with backend support for the new fields. |
 
+## Preference synchronization
+
+Themes and accents are read from the existing progress snapshot before CSS loads. Reminder delivery is enabled per device, while the time zone, two times and lock-screen privacy sync with the account. A concurrent change within the schedule (zone and both times), or to privacy, pauses sync for explicit review; unrelated changes are retained. For theme, accent and haptics, the confirmed revision wins a same-field conflict and the device shows a dismissible notice.
+
 ## Release order
 
 1. Verify the last CI run and the sanitized data round-trip. Keep a recoverable

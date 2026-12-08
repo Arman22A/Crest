@@ -40,7 +40,8 @@ function harness(disk, rpc, { preview = false } = {}) {
     state, storageKey: userKey, bootstrapUserId: preview ? null : "test", localPreview: preview,
     navigator: { locks: sharedLocks(disk) }, sharedProgressText, tabSnapshot: structuredClone(state),
     progressSync: globalThis.CrestProgressSync, organizer: globalThis.CrestOrganizer, structuredClone, calendarBlue: "#286fb4",
-    today: new Date(date + "T12:00:00Z"), selectedKey: date, organizerPage: "calendar", organizerSearch: { open: false }, activeModal: null,
+    today: new Date(date + "T12:00:00Z"), selectedKey: date, organizerPage: "calendar", organizerSearch: { open: false },
+    preferenceNotice: null, activeModal: null,
     isCloudBusy: false, isApplyingCloud: false, cloudSaveTimer: null, cloudPullTimer: null, notesCloudSaveTimer: null,
     plannedDays: [{ key: date, tasks: [task("starter")], focus: "starter", date: new Date(date + "T12:00:00Z") }],
     localStorage: { setItem: (key, value) => disk.set(key, value), getItem: (key) => disk.get(key) ?? null },
@@ -65,7 +66,7 @@ function harness(disk, rpc, { preview = false } = {}) {
     source.slice(source.indexOf("  async function restoreOrganizerBackup("), source.indexOf("  function exportOrganizerCsv(")),
     source.slice(asyncStart, source.indexOf("  async function cloudRequest(")),
     slice("readStoredState", "formatDate"),
-    "({ migrateState, pushCloudState, pullCloudState, saveState, restoreOrganizerBackup, organizerBackupPayload, organizerBackupEnvelope, exportProgressState, readSharedProgress, resolveSyncConflict, resolveRestSyncConflict, readOrganizerBackups })"
+    "({ migrateState, pushCloudState, pullCloudState, saveState, restoreOrganizerBackup, organizerBackupPayload, organizerBackupEnvelope, exportProgressState, readSharedProgress, resolveSyncConflict, resolveRestSyncConflict, resolveReminderSyncConflict, readOrganizerBackups })"
   ].join("\n"), context);
   api.migrateState({ persist: preview });
   context.tabSnapshot = structuredClone(state);
@@ -256,6 +257,53 @@ test("concurrent cancel/edit of one rest requires review, but cancel plus separa
     assert.equal(cloud.payload.restV2.a.cancelled, true);
     if (edit) assert.equal(second.state.localSync.conflict.kind, "rest");
     else assert.deepEqual(cloud.payload.restV2.b, b);
+  }
+});
+
+test("offline reminder changes survive reopen and resolve against the latest revision without losing tasks", async () => {
+  for (const choice of ["local", "remote"]) {
+    const seed = harness(new Map([[userKey, JSON.stringify(v1())]]), null, { preview: true }).exportProgressState();
+    const server = rpcServer(seed);
+    let offline = false;
+    const rpc = (action, settings, body) => {
+      if (offline) throw Error("offline");
+      if (action === "push") validateProgressPayload(body.payload);
+      return server(action, settings, body);
+    };
+    const left = harness(new Map(), server), disk = new Map(), right = harness(disk, rpc);
+    await left.pullCloudState(); await right.pullCloudState();
+    offline = true;
+    right.state.reminderMorning = "11:00";
+    right.state.notificationPrivacy = "detailed";
+    right.state.theme = "system";
+    right.state.calendarData.tasks.entries[date].notes = "Local task notes";
+    await right.saveState();
+    assert.equal(await right.pushCloudState(), false);
+    const reopened = harness(disk, rpc);
+    assert.equal(reopened.state.reminderMorning, "11:00");
+    left.state.reminderTimezone = "Asia/Tokyo";
+    left.state.theme = "dark";
+    left.state.accent = "green";
+    await left.saveState();
+    assert.equal(await left.pushCloudState(), true);
+    offline = false;
+    assert.equal(await reopened.pushCloudState(), false);
+    const conflict = reopened.state.localSync.conflict;
+    assert.equal(conflict.kind, "reminders");
+    assert.equal(conflict.local.reminderMorning, "11:00");
+    assert.equal(conflict.remote.reminderTimezone, "Asia/Tokyo");
+    assert.equal((await server("pull")).payload.reminderMorning, "10:00");
+    const values = globalThis.CrestProgressSync.reminderValues(reopened.state);
+    assert.equal(await reopened.resolveReminderSyncConflict(choice, conflict, values), true);
+    const { payload } = await server("pull");
+    assert.equal(payload.reminderTimezone, choice === "local" ? seed.reminderTimezone : "Asia/Tokyo");
+    assert.equal(payload.reminderMorning, choice === "local" ? "11:00" : "10:00");
+    assert.equal(payload.notificationPrivacy, "detailed");
+    assert.equal(payload.accent, "green");
+    assert.equal(payload.theme, "dark");
+    assert.equal(payload.calendarData.tasks.entries[date].notes, "Local task notes");
+    assert.deepEqual([...reopened.state.localSync.cosmeticNotice], ["theme"]);
+    assert.equal(reopened.state.localSync.pending, false);
   }
 });
 

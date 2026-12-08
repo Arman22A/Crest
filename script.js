@@ -179,10 +179,12 @@
   const testNotificationButton = document.querySelector("#testNotificationButton");
   const reminderStatus = document.querySelector("#reminderStatus");
   const notificationPrivacyInput = document.querySelector("#notificationPrivacyInput");
-  const themeColor = document.querySelector("#themeColor");
+  const reminderPermission = document.querySelector("#reminderPermission");
+  const preferenceNotice = document.querySelector("#preferenceNotice");
   const themeChoices = document.querySelectorAll("[data-theme-choice]");
   const accentChoices = document.querySelectorAll("[data-accent-choice]");
-  const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
+  const appearance = window.CrestAppearance;
+  const systemTheme = appearance.preference;
   const appRoot = document.querySelector("#appRoot");
   const authScreen = document.querySelector("#authScreen");
   const loginTab = document.querySelector("#loginTab");
@@ -222,6 +224,15 @@
   renderProfilePhoto();
   renderAccount();
   renderReminderSettings();
+  renderPreferenceNotice();
+  preferenceNotice.querySelector("[data-review-preferences]").onclick = openReminderSyncConflict;
+  preferenceNotice.querySelector("[data-dismiss-preferences]").onclick = () => {
+    void updateSharedProgress(() => {
+      if (state.localSync) delete state.localSync.cosmeticNotice;
+      writeProgressSnapshot();
+      renderPreferenceNotice();
+    });
+  };
   normalizeStoredProfilePhoto();
   startDateWatcher();
   openRequestedDay();
@@ -335,6 +346,19 @@
     logout: logoutAccount, sync: () => pullCloudState({ pushIfEmpty: true }),
     syncStatus: () => syncStatus.textContent, rpc: organizerRpc,
     syncConflict: () => state.localSync?.conflict, resolveSyncConflict,
+    mountPreferences: (() => {
+      const routes = new Map([
+        ["reminders", [document.querySelector("#reminderPreferences")]],
+        ["planner", [document.querySelector("#calendarPreferences"), document.querySelector("#typePreferences")]],
+        ["account", [document.querySelector("#accountPreferences"), document.querySelector("#accountPhotoSettings")]]
+      ]);
+      const homes = new Map([...routes.values()].flat().map((node) => [node, node.parentElement]));
+      return (route, target) => {
+        for (const [node, home] of homes) if (!node.isConnected || settingsSpace.contains(node)) home.append(node);
+        for (const node of routes.get(route) || []) target.append(node);
+        if (route === "reminders") renderReminderSettings();
+      };
+    })(),
     agentUrl: `${supabaseUrl}/functions/v1/crest-agent-api`,
     backupEnvelope: organizerBackupEnvelope, validBackup: validOrganizerBackup, localBackups: readOrganizerBackups,
     kpiMethodVersion: organizer.kpiMethodVersion,
@@ -1355,10 +1379,10 @@
     }
   }
 
-  function currentDayDate(reference = new Date()) {
+  function currentDayDate(reference = new Date(), timezone = state.reminderTimezone) {
     try {
       const parts = new Intl.DateTimeFormat("en-CA", {
-        timeZone: state.reminderTimezone || detectedTimezone(),
+        timeZone: timezone || detectedTimezone(),
         year: "numeric",
         month: "2-digit",
         day: "2-digit"
@@ -2307,10 +2331,8 @@
   }
 
   function applyTheme(theme, options = {}) {
-    const selectedTheme = theme === "knight" ? "dark" : ["dark", "system"].includes(theme) ? theme : "light";
-    const dark = selectedTheme === "dark" || (selectedTheme === "system" && systemTheme.matches);
-    document.documentElement.dataset.theme = dark ? "dark" : "light";
-    themeColor.setAttribute("content", dark ? "#101012" : "#f6f7fa");
+    const selectedTheme = appearance.theme(theme);
+    appearance.applyTheme(selectedTheme);
 
     themeChoices.forEach((button) => {
       const isSelected = button.dataset.themeChoice === selectedTheme;
@@ -2326,8 +2348,7 @@
   }
 
   function applyAccent(accent, { save = false } = {}) {
-    const selected = Array.from(accentChoices).some((button) => button.dataset.accentChoice === accent)
-      ? accent : "blue";
+    const selected = appearance.accent(accent);
     document.documentElement.dataset.accent = selected;
     accentChoices.forEach((button) => {
       button.setAttribute("aria-pressed", String(button.dataset.accentChoice === selected));
@@ -4462,6 +4483,7 @@
     }
     if (!state.localSync?.pending && state.localSync?.confirmed && !state.syncCode) return true;
     let requestPayload = exportProgressState();
+    const beforeConfirmed = state.localSync?.confirmed;
     const usesLegacyMigration = Boolean(state.syncCode);
 
     isCloudBusy = true;
@@ -4487,7 +4509,7 @@
           const result = await cloudRequest("push", settings, {
             payload: requestPayload,
             baseRevision: revision,
-            reminderDays: buildReminderDays(),
+            reminderDays: buildReminderDays(requestPayload.reminderTimezone),
             ...(usesLegacyMigration ? { legacyCode: state.syncCode } : {})
           }, { useLegacy: usesLegacyMigration });
           if (!Number.isSafeInteger(result.revision) || result.revision !== revision + 1 ||
@@ -4506,9 +4528,13 @@
               { confirmed, pending }
             );
           });
-          if (state.localSync?.conflict?.kind === "rest") return showProgressConflict();
+          if (state.localSync?.conflict) return showProgressConflict();
           if (usesLegacyMigration) await clearLegacyCloudPassword();
           if (pending) scheduleCloudSave();
+          else if (state.remindersEnabled && (result.remindersUpdated === false ||
+            !progressSync.equal(progressSync.reminderValues(state), progressSync.reminderValues(beforeConfirmed)))) {
+            void refreshNotificationSubscription();
+          }
           if (pending) {
             setSyncStatus("Часть изменений ещё ожидает отправки.", "busy");
           } else if (!options.auto) {
@@ -4639,6 +4665,9 @@
           if (changed) scheduleCloudSave();
         });
         if (state.localSync?.conflict) return showProgressConflict();
+        if (state.remindersEnabled && !progressSync.equal(progressSync.reminderValues(before), progressSync.reminderValues(state))) {
+          void refreshNotificationSubscription();
+        }
         setSyncStatus(options.auto ? "Подтянул свежие изменения из облака." : "Прогресс загружен. Календарь, профиль и фото обновлены.", "ok");
       } else if (!options.auto) {
         setSyncStatus("У тебя уже свежая версия прогресса.", "ok");
@@ -4679,18 +4708,35 @@
     }
   }
 
-  function applyMergedProgress(base, confirmed, local, mergeNeeded, updatedAt, revision, sync) {
+  function applyMergedProgress(base, confirmed, local, mergeNeeded, updatedAt, revision, sync, resolution = null) {
     const merged = mergeNeeded ? progressSync.merge(base, confirmed, local) : confirmed;
+    const prefs = mergeNeeded ? progressSync.reminderConflicts(base, confirmed, local) : [];
+    const cosmetic = mergeNeeded ? progressSync.cosmeticOverrides(base, confirmed, local) : [];
+    const cosmeticNotice = [...new Set([...(state.localSync?.cosmeticNotice || []), ...cosmetic])];
+    const reminderConflict = prefs.length ? { kind: "reminders", revision, keys: prefs,
+      local: progressSync.reminderValues(local), remote: progressSync.reminderValues(confirmed),
+      ...(base && !progressSync.equal(base, state.localSync?.confirmed) ? { alternateAncestor: base } : {}) } : null;
+    const pick = reminderConflict && resolution &&
+      progressSync.equal(prefs, resolution.reviewed.keys) &&
+      prefs.every(key => confirmed[key] === resolution.reviewed.remote[key] &&
+        local[key] === resolution.reviewed.local[key]) ? resolution.choice : null;
     const ids = progressSync.restConflictIds(base, confirmed, mergeNeeded ? local : base, merged);
     if (ids.length) {
-      state.localSync = { ...state.localSync, pending: true, conflict: { kind: "rest", revision, ids,
+      state.localSync = { ...state.localSync, cosmeticNotice, pending: true, conflict: { kind: "rest", revision, ids,
         baseline: base?.restV2 || {}, remote: confirmed.restV2 || {}, local: local.restV2 || {},
         proposed: merged.restV2 || {}, ...(!base ? { missingAncestor: true }
-          : progressSync.equal(base, state.localSync?.confirmed) ? {} : { alternateAncestor: base }) } };
+          : progressSync.equal(base, state.localSync?.confirmed) ? {} : { alternateAncestor: base }),
+        ...(reminderConflict ? { reminderConflict } : {}) } };
       writeProgressSnapshot();
       return showProgressConflict();
     }
-    applyCloudState(merged, updatedAt, revision, sync);
+    if (reminderConflict && !pick) {
+      state.localSync = { ...state.localSync, cosmeticNotice, pending: true, conflict: reminderConflict };
+      writeProgressSnapshot();
+      return showProgressConflict();
+    }
+    if (pick) progressSync.resolveReminderValues(merged, prefs, reminderConflict[pick]);
+    applyCloudState(merged, updatedAt, revision, { ...sync, cosmeticNotice });
     return true;
   }
 
@@ -4709,7 +4755,8 @@
       remindersEnabled: localDevice.remindersEnabled,
       notificationEndpoint: localDevice.notificationEndpoint
     });
-    if (sync) state.localSync = { confirmed: structuredClone(sync.confirmed), pending: Boolean(sync.pending) };
+    if (sync) state.localSync = { confirmed: structuredClone(sync.confirmed), pending: Boolean(sync.pending),
+      ...(sync.cosmeticNotice?.length ? { cosmeticNotice: sync.cosmeticNotice } : {}) };
     try {
       migrateState({ persist: false });
       writeProgressSnapshot();
@@ -4737,6 +4784,7 @@
     if (organizerPage === "analytics") renderAnalytics();
     applyTheme(state.theme || "light");
     applyAccent(state.accent);
+    renderPreferenceNotice();
   }
 
   function startAutoSync() {
@@ -4812,10 +4860,11 @@
     }
   }
 
-  function buildReminderDays() {
+  function buildReminderDays(timezone = state.reminderTimezone) {
     const result = {};
+    const first = currentDayDate(new Date(), timezone);
     for (let offset = 0; offset <= 45; offset += 1) {
-      const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset);
+      const date = new Date(first.getFullYear(), first.getMonth(), first.getDate() + offset);
       const key = formatKey(date);
       const rows = agendaRows(key);
       result[key] = { total: rows.length, incomplete: rows.filter((row) => !row.done)
@@ -4831,14 +4880,14 @@
     reminderTimezone.textContent = state.reminderTimezone || detectedTimezone();
     notificationPrivacyInput.value = state.notificationPrivacy === "detailed" ? "detailed" : "neutral";
     const supported = pushSupported();
-    reminderToggle.disabled = !supported;
-    morningTimeInput.disabled = !supported;
-    eveningTimeInput.disabled = !supported;
-    notificationPrivacyInput.disabled = !supported;
-    testNotificationButton.disabled = !supported || !state.remindersEnabled;
-    if (!supported) {
-      setReminderStatus("Системные уведомления не поддерживаются этим режимом браузера.", "error");
-    }
+    const permission = supported ? Notification.permission : "unsupported";
+    const connected = Boolean(getSyncSettings({ silent: true }));
+    reminderToggle.disabled = !connected || (!state.remindersEnabled && (!supported || permission === "denied"));
+    testNotificationButton.disabled = !connected || permission !== "granted" || !state.remindersEnabled;
+    reminderPermission.textContent = permission === "denied" ? "Разрешение заблокировано в системных настройках."
+      : !supported ? "Недоступно в этом режиме. На iPhone открой Crest с экрана «Домой»."
+      : !connected ? "Для доставки уведомлений нужен подключённый аккаунт."
+      : permission === "granted" ? "Системное разрешение выдано." : "Запрос системного разрешения при включении.";
   }
 
   function pushSupported() {
@@ -4851,6 +4900,7 @@
     } else {
       await disableReminders();
     }
+    renderReminderSettings();
   }
 
   async function enableReminders() {
@@ -4887,7 +4937,7 @@
 
       state.remindersEnabled = true;
       state.notificationEndpoint = subscription.endpoint;
-      saveReminderValues();
+      await saveState({ skipCloud: true });
       await registerNotificationSubscription(subscription, settings);
       renderReminderSettings();
       setReminderStatus("Уведомления включены на этом устройстве.", "ok");
@@ -4901,22 +4951,35 @@
 
   async function disableReminders() {
     state.remindersEnabled = false;
-    saveState({ skipCloud: true });
-    try {
-      const registration = await navigator.serviceWorker.ready;
-      const subscription = await registration.pushManager.getSubscription();
-      const settings = getSyncSettings({ silent: true });
-      if (subscription && settings) {
-        await cloudRequest("unsubscribe", settings, { endpoint: subscription.endpoint });
-        await subscription.unsubscribe();
-      }
-    } catch (error) {
-      // The local setting still stays disabled if the network is temporarily unavailable.
+    await saveState({ skipCloud: true });
+    if (!await flushDisabledNotification()) {
+      setReminderStatus("Выключено на устройстве. Серверное отключение будет повторено при подключении.", "");
+      return;
     }
-    delete state.notificationEndpoint;
-    await persistProgress();
     renderReminderSettings();
     setReminderStatus("Уведомления выключены на этом устройстве.", "");
+  }
+
+  async function flushDisabledNotification() {
+    const endpoint = state.notificationEndpoint;
+    if (!endpoint || state.remindersEnabled) return true;
+    const settings = getSyncSettings({ silent: true });
+    if (!settings) return false;
+    try {
+      if (pushSupported()) {
+        const registration = await navigator.serviceWorker.getRegistration();
+        const subscription = await registration?.pushManager.getSubscription();
+        if (subscription?.endpoint === endpoint) await subscription.unsubscribe().catch(() => {});
+      }
+      await cloudRequest("unsubscribe", settings, { endpoint });
+      if (!state.remindersEnabled && state.notificationEndpoint === endpoint) {
+        delete state.notificationEndpoint;
+        await persistProgress();
+      }
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   function saveReminderValues() {
@@ -4925,28 +4988,27 @@
     state.reminderTimezone = state.reminderTimezone || detectedTimezone();
     state.notificationPrivacy = notificationPrivacyInput.value === "detailed" ? "detailed" : "neutral";
     state.reminderUpdatedAt = new Date().toISOString();
-    saveState();
+    return saveState();
   }
 
   async function saveReminderSettings() {
-    saveReminderValues();
+    await saveReminderValues();
     renderReminderSettings();
-    if (!state.remindersEnabled) return;
-    await refreshNotificationSubscription({ showStatus: true });
+    setReminderStatus(getSyncSettings({ silent: true })
+      ? "Сохранено на устройстве. Сервер получит изменения после синхронизации." : "Сохранено на устройстве.", "ok");
   }
 
   async function refreshReminderTimezone() {
     state.reminderTimezone = detectedTimezone();
-    today = currentDayDate();
-    saveReminderValues();
-    renderReminderSettings();
-    renderCalendar();
-    renderStats();
-    if (state.remindersEnabled) await refreshNotificationSubscription({ showStatus: true });
+    refreshCurrentDate();
+    await saveReminderSettings();
   }
 
   async function refreshNotificationSubscription(options = {}) {
-    if (!state.remindersEnabled || !pushSupported() || Notification.permission !== "granted") return;
+    if (!state.remindersEnabled) return flushDisabledNotification();
+    if (!pushSupported() || Notification.permission !== "granted") return;
+    if (state.localSync?.conflict || (state.localSync?.pending &&
+      !progressSync.equal(progressSync.reminderValues(state), progressSync.reminderValues(state.localSync.confirmed)))) return;
     const settings = getSyncSettings({ silent: true });
     if (!settings) return;
     try {
@@ -5182,6 +5244,11 @@
   }
 
   function showProgressConflict() {
+    if (state.localSync?.conflict?.kind === "reminders") {
+      setSyncStatus("Синхронизация приостановлена: выбери настройки напоминаний в разделе «Данные». Обе версии сохранены.", "error");
+      renderPreferenceNotice();
+      return false;
+    }
     if (state.localSync?.conflict?.kind === "rest") {
       setSyncStatus("Синхронизация приостановлена: конфликт отдыха. Открой Настройки → Данные. Локальная правка сохранена.", "error");
       return false;
@@ -5191,6 +5258,10 @@
   }
 
   async function resolveSyncConflict() {
+    if (state.localSync?.conflict?.kind === "reminders") {
+      openReminderSyncConflict();
+      return false;
+    }
     if (state.localSync?.conflict?.kind === "rest") {
       openRestSyncConflict();
       return false;
@@ -5212,6 +5283,82 @@
         return true;
       });
     });
+  }
+
+  function renderPreferenceNotice() {
+    const node = preferenceNotice;
+    if (!node) return;
+    const conflict = state.localSync?.conflict?.kind === "reminders";
+    const labels = { theme: "тема", accent: "акцент", haptics: "тактильная отдача" };
+    const changed = (state.localSync?.cosmeticNotice || []).map(key => labels[key]).filter(Boolean);
+    node.hidden = !conflict && !changed.length;
+    node.querySelector("span").textContent = conflict ? "Конфликт настроек напоминаний"
+      : changed.length ? `Оформление обновлено при синхронизации: ${changed.join(", ")}.` : "";
+    node.querySelector("[data-review-preferences]").hidden = !conflict;
+    node.querySelector("[data-dismiss-preferences]").hidden = conflict;
+  }
+
+  function openReminderSyncConflict() {
+    const reviewed = state.localSync?.conflict;
+    if (reviewed?.kind !== "reminders") return;
+    const labels = { reminderTimezone: "Часовой пояс", reminderMorning: "Первое напоминание",
+      reminderEvening: "Второе напоминание", notificationPrivacy: "Экран блокировки" };
+    const value = (key, raw) => key === "notificationPrivacy"
+      ? raw === "detailed" ? "Показывать названия" : "Без названий задач" : raw || "—";
+    const list = (values) => reviewed.keys.map(key =>
+      `<div><dt>${labels[key]}</dt><dd>${escapeHtml(value(key, values[key]))}</dd></div>`).join("");
+    showOrganizerDialog("Конфликт напоминаний", `<div class="organizer-form">
+      <p>Другие изменения не будут отменены.</p>
+      <section><strong>На этом устройстве</strong><dl>${list(state)}</dl></section>
+      <section><strong>${reviewed.sharedTab ? "В другой вкладке" : "В облаке"}</strong><dl>${list(reviewed.remote)}</dl></section>
+      <button type="button" class="secondary-button" data-reminder-resolution="local">Оставить эти настройки</button>
+      <button type="button" class="secondary-button" data-reminder-resolution="remote">${reviewed.sharedTab ? "Взять настройки другой вкладки" : "Взять облачные настройки"}</button>
+      <p role="status"></p></div>`);
+    const local = progressSync.reminderValues(state);
+    organizerDialog.querySelectorAll("[data-reminder-resolution]").forEach(button => {
+      button.onclick = async () => {
+        const buttons = [...organizerDialog.querySelectorAll("[data-reminder-resolution]")];
+        buttons.forEach(item => { item.disabled = true; });
+        try {
+          if (await resolveReminderSyncConflict(button.dataset.reminderResolution, reviewed, local)) {
+            organizerDialog.close();
+            return;
+          }
+        } catch { /* The saved conflict remains available for another attempt. */ }
+        const status = organizerDialog.querySelector("[role=status]");
+        if (status) status.textContent = "Не удалось подтвердить выбор. Проверь подключение и открой окно заново. Данные сохранены.";
+      };
+    });
+  }
+
+  async function resolveReminderSyncConflict(choice, reviewed, reviewedLocal) {
+    if (!["local", "remote"].includes(choice)) return false;
+    const prepare = async () => {
+      const settings = reviewed.sharedTab ? null : getSyncSettings({ silent: true });
+      if (!reviewed.sharedTab && !settings) return false;
+      const cloud = settings && await cloudRequest("pull", settings);
+      return updateSharedProgress(() => {
+        if (!progressSync.equal(state.localSync?.conflict, reviewed) ||
+          !progressSync.equal(progressSync.reminderValues(state), reviewedLocal)) return false;
+        if (reviewed.sharedTab) {
+          if (choice === "remote") progressSync.resolveReminderValues(state, reviewed.keys, reviewed.remote);
+          delete state.localSync.conflict;
+          state.localSync.pending = true;
+          writeProgressSnapshot();
+          renderSyncedProgress();
+          return true;
+        }
+        if (!cloud?.exists || !cloud.payload || !Number.isSafeInteger(cloud.revision) || cloud.revision < reviewed.revision) return false;
+        const confirmed = normalizeSyncSnapshot(cloud.payload);
+        const base = reviewed.alternateAncestor || state.localSync.confirmed;
+        return applyMergedProgress(base, confirmed, exportProgressState(), true, cloud.updatedAt, cloud.revision,
+          { confirmed, pending: true }, { choice, reviewed: { ...reviewed, local: reviewedLocal } });
+      });
+    };
+    const applied = reviewed.sharedTab && localPreview ? await prepare() : await withProgressCloudLock(prepare);
+    if (!applied) return false;
+    if (!localPreview) await pushCloudState();
+    return true;
   }
 
   function openRestSyncConflict() {
@@ -5270,10 +5417,16 @@
         const periods = progressSync.resolveRestPeriods(merged.restV2, ids, reviewed[choice]);
         if (!periods || !makeOrganizerBackup(undefined, reviewed)) return false;
         merged.restV2 = periods;
-        if (cloud) applyCloudState(merged, cloud.updatedAt, cloud.revision, { confirmed, pending: true });
+        if (cloud && progressSync.reminderConflicts(ancestor, confirmed, local).length) {
+          const ancestorWithRest = { ...(ancestor || {}), restV2: confirmed.restV2 };
+          state.restV2 = periods;
+          if (!applyMergedProgress(ancestorWithRest, confirmed, { ...local, restV2: periods }, true, cloud.updatedAt, cloud.revision, { confirmed, pending: true })) return true;
+        } else if (cloud) applyCloudState(merged, cloud.updatedAt, cloud.revision,
+          { confirmed, pending: true, cosmeticNotice: state.localSync.cosmeticNotice });
         else {
           state.restV2 = periods;
-          delete state.localSync.conflict;
+          if (reviewed.reminderConflict) state.localSync.conflict = reviewed.reminderConflict;
+          else delete state.localSync.conflict;
           state.localSync.pending = true;
           writeProgressSnapshot();
           renderSyncedProgress();
@@ -5314,7 +5467,7 @@
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("sw.js?v=2.0-dev.22").then((registration) => registration.update()).catch(() => {});
+      navigator.serviceWorker.register("sw.js?v=2.0-dev.23").then((registration) => registration.update()).catch(() => {});
     });
   }
 })();

@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" id="themeColor" content="#f7f8f3">
+    <script src="appearance-init.js?v=1"></script>
     <meta name="apple-mobile-web-app-title" content="Crest">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="application-name" content="Crest">
@@ -11,7 +12,7 @@
     <link rel="icon" href="crest-star.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="apple-touch-icon.png?v=2">
     <link rel="manifest" href="manifest.webmanifest?v=2">
-    <link rel="stylesheet" href="styles.css?v=2.0-dev.21">
+    <link rel="stylesheet" href="styles.css?v=2.0-dev.23">
   </head>
   <body>
     <div class="auth-screen" id="authScreen" aria-live="polite">
@@ -46,6 +47,11 @@
     </div>
 
     <div class="app-root" id="appRoot" aria-hidden="true" inert>
+    <aside id="preferenceNotice" class="preference-notice" hidden>
+      <span role="status"></span>
+      <button class="secondary-button" type="button" data-review-preferences>Разрешить</button>
+      <button class="icon-button crest-dismiss" type="button" data-dismiss-preferences aria-label="Закрыть уведомление" title="Закрыть уведомление"></button>
+    </aside>
     <main class="app-shell">
       <header class="topbar">
         <div class="brand-copy">
@@ -205,7 +211,7 @@
           <div>
             <p class="eyebrow">Профиль</p>
             <h2 id="profileTitle">Арман</h2>
-            <div class="photo-actions">
+            <div class="photo-actions" id="accountPhotoSettings">
               <button class="text-button" id="changePhotoButton" type="button">Изменить фото</button>
               <button class="text-button" id="fitPhotoButton" type="button">Подогнать фото</button>
             </div>
@@ -278,25 +284,18 @@
           </div>
 
           <div class="profile-page" data-profile-page="reminders" hidden>
-            <section class="profile-section reminder-section" aria-labelledby="reminderTitle">
-              <div class="section-title-row">
-                <div>
-                  <p class="eyebrow">Системные сообщения</p>
-                  <h3 id="reminderTitle">Напоминания</h3>
-                </div>
-                <label class="switch-control" for="reminderToggle">
-                  <input id="reminderToggle" type="checkbox">
-                  <span class="switch-track" aria-hidden="true"><span></span></span>
-                  <span>Включены</span>
-                </label>
-              </div>
-              <div class="reminder-grid">
+            <section id="reminderPreferences">
+              <label class="settings-row" for="reminderToggle">
+                <span class="settings-row-copy"><strong>Уведомления на этом устройстве</strong><small id="reminderPermission"></small></span>
+                <input class="settings-switch" id="reminderToggle" type="checkbox" role="switch" aria-describedby="reminderPermission">
+              </label>
+              <div class="settings-form reminder-grid">
                 <label for="morningTimeInput">
-                  <span>Первое</span>
+                  <span>Первое напоминание</span>
                   <input id="morningTimeInput" type="time" value="10:00">
                 </label>
                 <label for="eveningTimeInput">
-                  <span>Второе</span>
+                  <span>Второе напоминание</span>
                   <input id="eveningTimeInput" type="time" value="16:00">
                 </label>
               </div>
@@ -304,7 +303,7 @@
                 <span>Часовой пояс</span>
                 <strong id="reminderTimezone">Europe/Moscow</strong>
               </div>
-              <label class="reminder-privacy" for="notificationPrivacyInput">
+              <label class="settings-form reminder-privacy" for="notificationPrivacyInput">
                 <span>Текст на экране блокировки</span>
                 <select id="notificationPrivacyInput">
                   <option value="neutral">Без названий задач</option>
@@ -315,7 +314,7 @@
                 <button class="secondary-button" id="refreshTimezoneButton" type="button">По времени устройства</button>
                 <button class="secondary-button" id="testNotificationButton" type="button">Проверить уведомление</button>
               </div>
-              <p class="reminder-status" id="reminderStatus">Включи напоминания один раз на каждом устройстве.</p>
+              <p class="reminder-status" id="reminderStatus" role="status">Включи напоминания один раз на каждом устройстве.</p>
             </section>
           </div>
 
@@ -372,7 +371,7 @@
               </div>
             </section>
 
-            <section class="profile-section calendar-settings-section" aria-labelledby="calendarSettingsTitle">
+            <section class="settings-managed-panel" id="calendarPreferences" aria-labelledby="calendarSettingsTitle">
               <div class="section-title-row">
                 <div>
                   <p class="eyebrow">Организация</p>
@@ -383,7 +382,7 @@
               <div class="calendar-settings-list" id="calendarSettingsList"></div>
             </section>
 
-            <section class="profile-section type-settings-section" aria-labelledby="taskTypesTitle">
+            <section class="settings-managed-panel" id="typePreferences" aria-labelledby="taskTypesTitle">
               <div class="section-title-row">
                 <div>
                   <p class="eyebrow">Классификация</p>
@@ -393,7 +392,7 @@
               <div class="task-type-settings-list" id="taskTypeSettingsList"></div>
             </section>
 
-            <section class="profile-section account-section" aria-labelledby="accountTitle">
+            <section id="accountPreferences" aria-labelledby="accountTitle">
               <div class="section-title-row">
                 <div>
                   <p class="eyebrow">Аккаунт</p>
@@ -579,8 +578,8 @@
 
     <script src="vendor/supabase-2.110.3.js?v=30"></script>
     <script src="supabase/functions/_shared/organizer.js?v=2.0-dev.22"></script>
-    <script src="settings.js?v=2.0-dev.15"></script>
-    <script src="progress-sync.js?v=5"></script>
-    <script src="script.js?v=2.0-dev.22"></script>
+    <script src="settings.js?v=2.0-dev.23"></script>
+    <script src="progress-sync.js?v=6"></script>
+    <script src="script.js?v=2.0-dev.23"></script>
   </body>
 </html>

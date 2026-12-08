@@ -56,12 +56,29 @@ const denied = [
 for (const result of denied) assert.ok(result.status === 403 || result.status === 404, "direct write must be rejected");
 assert.equal((await userApi({ action: "push", baseRevision: 1, payload: { unknownField: true } })).status, 400);
 assert.equal((await userApi({ action: "pull" })).data.revision, 1);
-const push = await userApi({ action: "push", baseRevision: 1, payload: { calendarData: {}, theme: "system" } });
+const endpoint = "https://push.example.test/" + randomUUID();
+const subscription = await userApi({ action: "subscribe",
+  subscription: { endpoint, keys: { p256dh:"B".repeat(87), auth:"A".repeat(22) } },
+  deviceName:"CI", timezone:"Europe/Moscow", morningTime:"10:00", eveningTime:"16:00",
+  privacyMode:"detailed", reminderDays:{} });
+assert.equal(subscription.status, 200, "synthetic subscription recorded without sending");
+const push = await userApi({ action: "push", baseRevision: 1, payload: { calendarData: {}, theme: "system",
+  reminderTimezone:"Asia/Tokyo", reminderMorning:"08:45", reminderEvening:"19:20", notificationPrivacy:"neutral" } });
 assert.equal(push.status, 200, "authorized Edge push");
 assert.equal(push.data.revision, 2);
+assert.equal(push.data.remindersUpdated,true);
+const pushRow = () => request(`/rest/v1/push_subscriptions?endpoint=eq.${encodeURIComponent(endpoint)}&select=timezone,morning_time,evening_time,privacy_mode`, { key:admin });
+const readSettings = async () => {
+  const {status,data}=await pushRow();
+  assert.equal(status,200);
+  return data.map(r => [r.timezone,r.morning_time.slice(0,5),r.evening_time.slice(0,5),r.privacy_mode]);
+};
+assert.deepEqual(await readSettings(), [["Asia/Tokyo","08:45","19:20","neutral"]]);
 const staleUser = await userApi({ action: "push", baseRevision: 1, payload: { calendarData: {}, theme: "dark" } });
 assert.equal(staleUser.status, 409);
 assert.equal(staleUser.data.payload.theme, "system");
+assert.deepEqual(await readSettings(), [["Asia/Tokyo","08:45","19:20","neutral"]]);
+assert.equal((await userApi({action:"unsubscribe",endpoint})).status,200);
 const legacyUser = (body) => request("/functions/v1/crest-api", { token, body });
 const staleLegacy = await legacyUser({ action: "push", baseRevision: 1, payload: { calendarData: {} } });
 assert.equal(staleLegacy.status, 409, `legacy revision check: ${staleLegacy.data?.code || "no error code"}`);

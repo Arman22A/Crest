@@ -99,7 +99,7 @@ async function pushProgress(
   if (input.reminderDays) {
     const reminderUpdate = await supabase
       .from("push_subscriptions")
-      .update({ reminder_days: input.reminderDays, updated_at: new Date().toISOString() });
+      .update({ reminder_days: input.reminderDays, updated_at: new Date().toISOString() }).eq("user_id", userId);
     remindersUpdated = !reminderUpdate.error;
   }
 
@@ -127,21 +127,22 @@ async function subscribe(
   headers: HeadersInit
 ) {
   const syncId = `user:${userId}`;
-  const progress = await supabase.from("progress_sync").select("sync_id").maybeSingle();
+  const progress = await supabase.from("progress_sync").select("sync_id,payload").maybeSingle();
   if (progress.error) throw databaseError();
   if (!progress.data) throw new HttpError(404, "NOT_FOUND", "Sync account first");
 
+  const confirmed = progress.data.payload || {};
   const row = {
     sync_id: syncId,
     user_id: userId,
     endpoint: String(input.subscription.endpoint),
     subscription: input.subscription,
     device_name: input.deviceName,
-    timezone: input.timezone,
-    morning_time: input.morningTime,
-    evening_time: input.eveningTime,
+    timezone: confirmed.reminderTimezone || input.timezone,
+    morning_time: confirmed.reminderMorning || input.morningTime,
+    evening_time: confirmed.reminderEvening || input.eveningTime,
     reminder_days: input.reminderDays,
-    privacy_mode: input.privacyMode,
+    privacy_mode: confirmed.notificationPrivacy || input.privacyMode,
     enabled: true,
     updated_at: new Date().toISOString()
   };

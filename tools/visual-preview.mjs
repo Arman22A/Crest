@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const port = Number(process.argv[2] || 4361);
-const top = /^(?:index\.html|manifest\.webmanifest|styles\.css|(?:script|settings|progress-sync|sw)\.js|crest-star\.svg|apple-touch-icon\.png|icon(?:-[\w-]+)?\.(?:svg|ico|png|jpg|webp))$/;
+const top = /^(?:index\.html|manifest\.webmanifest|styles\.css|(?:appearance-init|script|settings|progress-sync|sw)\.js|crest-star\.svg|apple-touch-icon\.png|icon(?:-[\w-]+)?\.(?:svg|ico|png|jpg|webp))$/;
 const media = /^assets\/[\w./-]+\.(?:svg|png|jpg|jpeg|webp|ico|woff2?)$/;
 const scripts = /^(?:vendor\/supabase-[\d.]+\.js|supabase\/functions\/_shared\/organizer\.js)$/;
 const type = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css",

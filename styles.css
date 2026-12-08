@@ -3168,6 +3168,9 @@ html:is([data-accent="gold"], [data-accent="sky"]) .analytics-periods button.sec
 .settings-radio { display: grid; place-items: center; width: 16px; height: 16px; flex: 0 0 16px; border-radius: 50%; background: var(--line); }
 .settings-radio.is-selected { background: transparent; }
 .settings-radio .settings-icon:last-child { width: 17px; height: 17px; color: var(--accent); }
+#settingsSpace .settings-radio { box-shadow: inset 0 0 0 1px var(--muted); }
+#settingsSpace .settings-radio:not(.is-selected) { background: transparent; }
+#settingsSpace .settings-radio.is-selected .settings-icon { color: var(--ink); }
 .settings-accents { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 5px 8px; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .settings-accents button { display: grid; place-items: center; gap: 6px; min-height: 62px; padding: 2px; color: var(--ink); border: 0; background: none; font: inherit; font-size: 13px; cursor: pointer; }
 .settings-accents button > span { display: grid; place-items: center; width: 33px; height: 33px; border-radius: 50%; background: var(--swatch); color: white; }
@@ -3177,6 +3180,25 @@ html:is([data-accent="gold"], [data-accent="sky"]) .analytics-periods button.sec
 .settings-switch:checked { background: var(--accent); }
 .settings-switch:checked::before { transform: translateX(18px); }
 .settings-switch:disabled { opacity: .6; cursor: default; }
+#settingsSpace .settings-switch { border-color: var(--muted); }
+html[data-accent="gold"] #settingsSpace .settings-switch:checked::before { background: #101012; }
+#settingsSpace :is(button,input,select):focus-visible, .preference-notice button:focus-visible {
+  outline: 2px solid var(--ink); outline-offset: 3px;
+}
+#settingsSpace :is(.settings-link,.settings-add), #settingsSpace .settings-row:where(button):hover:not(:disabled) {
+  color: color-mix(in srgb, var(--accent) 54%, var(--ink));
+}
+#settingsSpace :is(input:not([type="checkbox"]), select) { border-color: var(--muted); }
+#settingsSpace .reminder-actions { flex-wrap: wrap; }
+.settings-managed-panel + .settings-managed-panel { margin-top: 24px; }
+.preference-notice:not([hidden]) {
+  position: fixed; z-index: 35; inset: auto 16px 16px auto; max-width: min(390px, calc(100% - 32px));
+  display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+  background: var(--panel); color: var(--ink); border: 1px solid var(--muted); border-radius: 8px;
+}
+@media (max-width: 760px) {
+  .preference-notice:not([hidden]) { bottom: calc(72px + env(safe-area-inset-bottom)); }
+}
 .settings-value { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
 .settings-form { display: grid; gap: 14px; margin-block: 14px; }
 .settings-form label, .settings-confirm label { display: grid; gap: 7px; font-weight: 600; font-size: 13px; }

@@ -30,6 +30,7 @@
 
   const pages = {
     home: ["Настройки"], appearance: ["Оформление", "home"], security: ["Безопасность", "home"],
+    reminders: ["Напоминания", "home"], planner: ["Календари и категории", "data"], account: ["Аккаунт", "security"],
     password: ["Изменить пароль", "security"], passkeys: ["Биометрия", "security"],
     lock: ["Автоматическая блокировка", "security"], securityLog: ["Журнал безопасности", "security"],
     devices: ["Устройства", "home"], device: ["Устройство", "devices"],
@@ -157,6 +158,7 @@
       root.innerHTML = `${parent ? `<button class="settings-back" data-action="go:${parent}" type="button">${glyph("back")}${pages[parent][0]}</button>` : ""}
         <div class="settings-heading"><h2 id="settingsHeading" tabindex="-1">${esc(title)}</h2>${headerAction}</div>
         <div class="settings-body">${body}</div><p class="settings-status" role="status" hidden></p>`;
+      app.mountPreferences?.(route, root.querySelector(".settings-body"));
       if (message) status(message);
       if (focus) {
         window.scrollTo(0, 0);
@@ -168,6 +170,7 @@
     function render() {
       if (route === "home") return list([
         row("Оформление", { icon: "palette", subtitle: "Тема и акцентный цвет", action: "go:appearance" }),
+        row("Напоминания", { icon: "history", subtitle: "Время, часовой пояс и приватность", action: "go:reminders" }),
         row("Безопасность", { icon: "shield", subtitle: "Пароль, биометрия и блокировка", action: "go:security" }),
         row("Устройства", { icon: "devices", subtitle: "Активные сеансы", action: "go:devices" }),
         row("Данные", { icon: "data", subtitle: "Резервные копии, импорт и экспорт", action: "go:data" }),
@@ -180,13 +183,15 @@
           const selected = (app.state.accent || "blue") === id;
           return `<button type="button" data-action="accent:${id}" data-accent-choice="${id}" aria-pressed="${selected}"><span aria-hidden="true">${selected ? "✓" : ""}</span>${label}</button>`;
         }).join("")}</div>` + toggle("Тактильная отдача", "Вибрация при взаимодействии", "haptics", app.state.haptics !== false);
+      if (["reminders", "planner", "account"].includes(route)) return "";
       if (route === "security") {
         const base = (passkeys) => list([
           row("Изменить пароль", { icon: "key", subtitle: "Управление паролем аккаунта", action: "go:password" }),
           passkeys === null ? row("Биометрия", { icon: "scan", subtitle: app.localPreview ? "Вход с помощью Passkey" : "Ключи доступа", action: "go:passkeys" })
             : toggle("Биометрия", "Вход с помощью Passkey", "passkey", passkeys.length > 0, "scan", !app.passkeySupported()),
           row("Автоматическая блокировка", { icon: "lock", subtitle: locks.find(([id]) => id === app.lockValue())?.[1] || locks[0][1], action: "go:lock" }),
-          row("Журнал безопасности", { icon: "shield", subtitle: "История входов и изменений", action: "go:securityLog" })
+          row("Журнал безопасности", { icon: "shield", subtitle: "История входов и изменений", action: "go:securityLog" }),
+          row("Аккаунт", { icon: "devices", subtitle: "Имя и данные на устройстве", action: "go:account" })
         ]);
         if (!app.account() || !app.authClient?.auth?.passkey) return base(null);
         const region = asyncRegion(async () => {
@@ -338,7 +343,9 @@
     function renderData() {
       const body = () => row("Синхронизация", { subtitle: app.localPreview ? "Данные только на этом устройстве" : app.syncStatus(),
         action: app.account() ? "syncNow" : undefined, trailing: app.account() ? glyph("history") : "" })
-        + (app.syncConflict()?.kind === "rest" ? row("Разрешить конфликт отдыха", {
+        + (app.syncConflict()?.kind === "reminders" ? row("Разрешить конфликт напоминаний", {
+          subtitle: "Обе версии сохранены", icon: "history", action: "resolveSyncConflict"
+        }) : app.syncConflict()?.kind === "rest" ? row("Разрешить конфликт отдыха", {
           subtitle: "Синхронизация приостановлена, обе версии сохранены", icon: "history", action: "resolveSyncConflict"
         }) : app.account() && app.syncConflict() ? row("Загрузить облачную версию", {
           subtitle: "Текущие записи останутся в отдельной локальной копии", icon: "history", action: "resolveSyncConflict"
@@ -353,7 +360,8 @@
           row("Восстановить данные", { icon: "history", action: "go:restore" })
         ]) + section("Управление данными") + list([
           row("Экспорт данных", { icon: "download", subtitle: "JSON, CSV, PDF", action: "go:export" }),
-          row("Импорт данных", { icon: "upload", subtitle: "Восстановление из файла", action: "go:import" })
+          row("Импорт данных", { icon: "upload", subtitle: "Восстановление из файла", action: "go:import" }),
+          row("Календари и категории", { icon: "data", action: "go:planner" })
         ]) + (confirmingBackup ? `<section class="settings-confirm" aria-labelledby="createBackupTitle"><h3 id="createBackupTitle">Создать резервную копию?</h3>
           <p>Расписание, привычки, история и настройки будут сохранены.</p>
           <button type="button" class="primary-button" data-action="createBackup">Создать</button>${link("Отмена", "cancelBackup")}</section>` : "");
@@ -608,7 +616,8 @@
         }
       });
     });
-    return { open, close() { ++renderId; ephemeralKey = ""; draftImport = null; detail = null; prefs = null; agentData = null; root.replaceChildren(); } };
+    return { open, close() { ++renderId; ephemeralKey = ""; draftImport = null; detail = null; prefs = null; agentData = null;
+      app.mountPreferences?.(null); root.replaceChildren(); } };
   }
 
   window.CrestSettings = { mount };
