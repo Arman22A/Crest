@@ -16,6 +16,8 @@ backups/
 private-backups/
 exports/
 *.local.json
+*.dump
+crest.partial
 
 # Local tooling
 node_modules/

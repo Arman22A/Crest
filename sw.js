@@ -1,4 +1,4 @@
-const cacheName = "crest-v2.0-dev.29";
+const cacheName = "crest-v2.0-dev.30";
 const vapidPublicKey = "BA1j44cNJV6QoirknYZOiFPQaLiygwxyVmRbaFCcIm3V5lFmTeM-S1SgctoZXNNR5makhB7ip44OcXjDXNMeRQc";
 const assets = [
   "./",
@@ -14,7 +14,7 @@ const assets = [
   "./backup-storage.js?v=1",
   "./settings.js?v=2.0-dev.29",
   "./progress-sync.js?v=7",
-  "./script.js?v=2.0-dev.29",
+  "./script.js?v=2.0-dev.30",
   "./assets/figma/challenge-switch.svg",
   "./assets/figma/analytics-rest.svg",
   "./assets/figma/close.svg",

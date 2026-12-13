@@ -47,6 +47,15 @@ test("function authentication modes stay split", () => {
   assert.doesNotMatch(read("supabase/functions/_shared/http.ts"), /x-cron-secret/i);
 });
 
+test("the release worker, HTML and cached app script use the same release version", () => {
+  const worker = read("sw.js");
+  const version = worker.match(/const cacheName = "crest-v([^"]+)"/)?.[1];
+  assert.ok(version);
+  assert.ok(read("index.html").includes(`src="script.js?v=${version}"`));
+  assert.ok(worker.includes(`"./script.js?v=${version}"`));
+  assert.ok(read("script.js").includes(`register("sw.js?v=${version}")`));
+});
+
 test("reminder cron migration preserves the protected server secret", () => {
   const migration = read("supabase/migrations/20260827000000_switch_reminder_cron_dispatch.sql");
   assert.match(migration, /cron\.alter_job/);
