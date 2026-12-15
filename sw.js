@@ -1,20 +1,20 @@
-const cacheName = "crest-v2.0-dev.30";
+const cacheName = "crest-v2.0-dev.31";
 const vapidPublicKey = "BA1j44cNJV6QoirknYZOiFPQaLiygwxyVmRbaFCcIm3V5lFmTeM-S1SgctoZXNNR5makhB7ip44OcXjDXNMeRQc";
 const assets = [
   "./",
   "./index.html",
-  "./messages.js?v=3",
+  "./messages.js?v=4",
   "./account-protection.js?v=1",
   "./i18n.js?v=1",
   "./appearance-init.js?v=2",
   "./styles.css?v=2.0-dev.29",
   "./vendor/supabase-2.110.3.js?v=30",
   "./supabase/functions/_shared/organizer.js?v=2.0-dev.22",
-  "./supabase/functions/_shared/progress-validation.browser.js?v=1",
+  "./supabase/functions/_shared/progress-validation.browser.js?v=2",
   "./backup-storage.js?v=1",
   "./settings.js?v=2.0-dev.29",
   "./progress-sync.js?v=7",
-  "./script.js?v=2.0-dev.30",
+  "./script.js?v=2.0-dev.31",
   "./assets/figma/challenge-switch.svg",
   "./assets/figma/analytics-rest.svg",
   "./assets/figma/close.svg",
@@ -66,9 +66,11 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("fetch", (event) => {
+  // API writes and cross-origin requests must retain their native network errors.
+  if (event.request.method !== "GET" || new URL(event.request.url).origin !== self.location.origin) return;
   if (event.request.mode === "navigate") {
     event.respondWith(
-      fetch(event.request).catch(async () => (await caches.open(cacheName)).match("./index.html"))
+      fetch(event.request).catch(async () => (await (await caches.open(cacheName)).match("./index.html")) || Response.error())
     );
     return;
   }
@@ -85,7 +87,7 @@ self.addEventListener("fetch", (event) => {
   }
 
   event.respondWith(
-    fetch(event.request).catch(async () => (await caches.open(cacheName)).match(event.request))
+    fetch(event.request).catch(async () => (await (await caches.open(cacheName)).match(event.request)) || Response.error())
   );
 });
 

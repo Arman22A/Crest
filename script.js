@@ -1457,7 +1457,7 @@
     state.dayPlans = state.dayPlans && typeof state.dayPlans === "object" ? state.dayPlans : {};
     restoreLegacyLockedDays();
     migrateLegacyCalendarData(fallbackUpdatedAt);
-    state.schemaVersion = 34;
+    state.schemaVersion = 35;
     state.calendars = normalizeCalendars(state.calendars);
     state.activeCalendarId = calendarById(state.activeCalendarId || "tasks").id;
     state.taskTypes = normalizeTaskTypes(state.taskTypes);
@@ -4985,6 +4985,7 @@
           }
           const result = await cloudRequest("push", settings, {
             payload: requestPayload,
+            clientGeneration: 2,
             baseRevision: revision,
             reminderDays: buildReminderDays(requestPayload.reminderTimezone),
             ...(usesLegacyMigration ? { legacyCode: state.syncCode } : {})
@@ -5055,6 +5056,10 @@
         }
       }
     } catch (error) {
+      if (error?.code === "CLIENT_UPDATE_REQUIRED") {
+        setSyncStatus(t("sync.client_update_required"), "error");
+        return false;
+      }
       if (error?.code === "REST_OVERLAP") {
         setSyncStatus(t("ui.could_not_sync_overlapping_rest_periods_your"), "error");
         return false;
@@ -5985,7 +5990,7 @@
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("sw.js?v=2.0-dev.30").then((registration) => registration.update()).catch(() => {});
+      navigator.serviceWorker.register("sw.js?v=2.0-dev.31").then((registration) => registration.update()).catch(() => {});
     });
   }
 })();

@@ -1,7 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.110.3";
 import { createSupabaseContext } from "npm:@supabase/server@1.4.1";
 import webpush from "npm:web-push@3.6.7";
-import { HttpError, readJsonRequest, validateProgressPayload, validateReminderDays } from "../_shared/validation.ts";
+import { HttpError, readJsonRequest, requireCompatibleWriter, validateProgressPayload, validateReminderDays } from "../_shared/validation.ts";
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
 const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -63,6 +63,9 @@ async function pushProgress(admin: any, userId: string, sessionId: string, body:
     throw new HttpError(400, "INVALID_PAYLOAD", "Invalid base revision");
   }
   const accountCurrent = await progressRow(userId, admin);
+  const generation = body.clientGeneration === 2 ? 2 : 1;
+  requireCompatibleWriter(accountCurrent?.payload ?? null, generation);
+  requireCompatibleWriter(incoming, generation);
   const expected = Number(accountCurrent?.revision || 0);
   if (baseRevision !== expected) return json({
     error: "Progress changed on another device", code: "REVISION_CONFLICT", payload: accountCurrent?.payload || {},

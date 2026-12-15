@@ -4,12 +4,23 @@ import {
   HttpError,
   LIMITS,
   readJsonRequest,
+  requireCompatibleWriter,
   validateProgressPayload,
   validatePushSubscription,
   validateReminderDays,
   validateTimezone,
   validateUserAction
 } from "../supabase/functions/_shared/validation.ts";
+
+test("cached V1 builds may write V1 progress but not overwrite upgraded progress", () => {
+  const fromV1 = validateUserAction({ action: "push", baseRevision: 1, payload: { schemaVersion: 34 } });
+  assert.equal(fromV1.clientGeneration, 1);
+  assert.doesNotThrow(() => requireCompatibleWriter({ schemaVersion: 34 }, fromV1.clientGeneration));
+  assert.throws(() => requireCompatibleWriter({ schemaVersion: 35 }, fromV1.clientGeneration),
+    (error) => error instanceof HttpError && error.status === 409 && error.code === "CLIENT_UPDATE_REQUIRED");
+  const fromV2 = validateUserAction({ action: "push", baseRevision: 1, payload: { schemaVersion: 35 }, clientGeneration: 2 });
+  assert.doesNotThrow(() => requireCompatibleWriter(fromV2.payload, fromV2.clientGeneration));
+});
 
 test("cannot push overlapping active rest even if both periods were valid independently", () => {
   const a = { id: "a", start: "2026-12-30", end: "2027-01-01" };

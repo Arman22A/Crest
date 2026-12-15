@@ -406,6 +406,7 @@
     "ui.haptics": ["тактильная отдача","haptics"],
     "ui.reminder_settings_conflict": ["Конфликт настроек напоминаний","Reminder settings conflict"],
     "ui.appearance_updated_during_sync": ["Оформление обновлено при синхронизации: {p0}.","Appearance updated during sync: {p0}."],
+    "sync.client_update_required": ["Обновите Crest, чтобы синхронизировать изменения.","Update Crest to sync your changes."],
     "ui.time_zone": ["Часовой пояс","Time zone"],
     "ui.first_reminder": ["Первое напоминание","First reminder"],
     "ui.second_reminder": ["Второе напоминание","Second reminder"],

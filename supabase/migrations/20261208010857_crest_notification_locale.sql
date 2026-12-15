@@ -20,3 +20,9 @@ revoke all on function private.crest_confirm_notification_locale() from public, 
 create trigger crest_confirm_notification_locale
 after insert or update of payload on public.progress_sync
 for each row execute function private.crest_confirm_notification_locale();
+
+-- New projects do not implicitly expose tables to API roles.
+-- The dispatcher reads configuration and delivers, claims or retires subscriptions.
+-- The compatibility gateway also registers subscriptions on behalf of the owner.
+grant select on public.crest_server_secrets to service_role;
+grant select, insert, update, delete on public.push_subscriptions to service_role;

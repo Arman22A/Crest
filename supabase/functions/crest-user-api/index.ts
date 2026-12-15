@@ -6,6 +6,7 @@ import { testPushCopy } from "../_shared/reminders.ts";
 import {
   HttpError,
   readJsonRequest,
+  requireCompatibleWriter,
   validateUserAction
 } from "../_shared/validation.ts";
 
@@ -83,11 +84,22 @@ async function pushProgress(
   input: {
     baseRevision: number;
     payload: Record<string, unknown>;
+    clientGeneration: number;
     reminderDays?: Record<string, unknown>;
   },
   headers: HeadersInit
 ) {
   if (typeof sessionId !== "string") throw new HttpError(401, "AUTH_REQUIRED", "Session required");
+  if (input.clientGeneration < 2) {
+    const { data: current, error } = await supabase.from("progress_sync").select("payload,revision,updated_at").maybeSingle();
+    if (error) throw databaseError();
+    requireCompatibleWriter(current?.payload ?? null, input.clientGeneration);
+    requireCompatibleWriter(input.payload, input.clientGeneration);
+    // Bind the compatibility decision to the revision actually inspected.
+    if (input.baseRevision !== Number(current?.revision ?? 0)) {
+      return revisionConflict(current?.revision, current?.updated_at, current?.payload, headers);
+    }
+  }
   const { data, error } = await admin
     .rpc("crest_commit_progress", {
       p_user_id: userId,
@@ -103,14 +115,7 @@ async function pushProgress(
   if (error || !data) throw databaseError();
 
   if (data.result_status === "conflict") {
-    return jsonResponse({
-      error: "Progress changed on another device",
-      code: "REVISION_CONFLICT",
-      exists: Number(data.current_revision) > 0,
-      payload: data.server_payload || {},
-      revision: Number(data.current_revision) || 0,
-      updatedAt: data.server_updated_at || null
-    }, 409, headers);
+    return revisionConflict(data.current_revision, data.server_updated_at, data.server_payload, headers);
   }
 
   let remindersUpdated = true;
@@ -128,6 +133,13 @@ async function pushProgress(
     updatedAt: data.server_updated_at,
     remindersUpdated
   }, 200, headers);
+}
+
+function revisionConflict(revision: unknown, updatedAt: unknown, payload: unknown, headers: HeadersInit) {
+  return jsonResponse({
+    error: "Progress changed on another device", code: "REVISION_CONFLICT",
+    exists: Number(revision) > 0, payload: payload || {}, revision: Number(revision) || 0, updatedAt: updatedAt || null
+  }, 409, headers);
 }
 
 async function subscribe(
@@ -204,9 +216,9 @@ async function consumeRateLimit(supabase: any, action: string) {
 }
 
 async function requireOwner(supabase: any) {
-  const { data, error } = await supabase.from("progress_sync").select("sync_id").maybeSingle();
+  const { data, error } = await supabase.rpc("crest_is_owner");
   if (error) throw databaseError();
-  if (!data) throw new HttpError(403, "OWNER_REQUIRED", "Crest owner access required");
+  if (data !== true) throw new HttpError(403, "OWNER_REQUIRED", "Crest owner access required");
 }
 
 async function sendPush(

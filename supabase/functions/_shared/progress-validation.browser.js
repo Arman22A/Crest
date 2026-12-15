@@ -97,11 +97,13 @@ function validateUserAction(body                         ) {
     return { action }         ;
   }
   if (action === "push") {
-    expectOnlyKeys(body, ["action", "baseRevision", "payload", "reminderDays"], "push request");
+    expectOnlyKeys(body, ["action", "baseRevision", "payload", "reminderDays", "clientGeneration"], "push request");
     const baseRevision = expectInteger(body.baseRevision, "baseRevision", 0, Number.MAX_SAFE_INTEGER);
+    const clientGeneration = body.clientGeneration === undefined ? 1 :
+      expectInteger(body.clientGeneration, "clientGeneration", 1, 2);
     const payload = validateProgressPayload(body.payload);
     const reminderDays = body.reminderDays === undefined ? undefined : validateReminderDays(body.reminderDays);
-    return { action, baseRevision, payload, reminderDays }         ;
+    return { action, baseRevision, payload, reminderDays, clientGeneration }         ;
   }
   if (action === "restore" || action === "restore_status" || action === "restore_cancel") {
     const operationId = expectString(body.operationId, "operationId", 36);
@@ -142,6 +144,13 @@ function validateUserAction(body                         ) {
 
   expectOnlyKeys(body, ["action", "endpoint"], "test notification request");
   return { action, endpoint: validateEndpoint(body.endpoint) }         ;
+}
+
+// V1 builds use the same endpoint but cannot safely edit a V2 snapshot.
+function requireCompatibleWriter(payload                                , generation        ) {
+  if (Number(payload?.schemaVersion) >= 35 && generation < 2) {
+    throw new HttpError(409, "CLIENT_UPDATE_REQUIRED", "Update Crest before syncing changes");
+  }
 }
 
 function validateCronAction(body                         ) {

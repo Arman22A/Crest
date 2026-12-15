@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 
 const root = new URL("..", import.meta.url).pathname.replace(/^\/(.:)/, "$1");
 const read = (path) => readFileSync(join(root, path), "utf8");
@@ -54,6 +55,25 @@ test("the release worker, HTML and cached app script use the same release versio
   assert.ok(read("index.html").includes(`src="script.js?v=${version}"`));
   assert.ok(worker.includes(`"./script.js?v=${version}"`));
   assert.ok(read("script.js").includes(`register("sw.js?v=${version}")`));
+});
+
+test("the service worker leaves API writes alone and returns a network error on cache miss", async () => {
+  const listeners = new Map();
+  const origin = "https://crest.example.test";
+  runInNewContext(read("sw.js"), {
+    URL, Response, fetch: async () => { throw new TypeError("Offline"); },
+    caches: { open: async () => ({ match: async () => undefined }) },
+    self: { location: { origin, href: origin + "/Crest/sw.js" },
+      addEventListener: (name, callback) => listeners.set(name, callback) }
+  });
+  const respond = (method, url) => {
+    let result;
+    listeners.get("fetch")({ request: { method, url }, respondWith: value => { result = value; } });
+    return result;
+  };
+  assert.equal(respond("POST", origin + "/test-backend/functions/v1/crest-user-api"), undefined);
+  assert.equal(respond("GET", "https://edge.example.test/data"), undefined);
+  assert.equal((await respond("GET", origin + "/Crest/missing.js")).type, "error");
 });
 
 test("reminder cron migration preserves the protected server secret", () => {

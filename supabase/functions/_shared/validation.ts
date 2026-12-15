@@ -94,11 +94,13 @@ export function validateUserAction(body: Record<string, unknown>) {
     return { action } as const;
   }
   if (action === "push") {
-    expectOnlyKeys(body, ["action", "baseRevision", "payload", "reminderDays"], "push request");
+    expectOnlyKeys(body, ["action", "baseRevision", "payload", "reminderDays", "clientGeneration"], "push request");
     const baseRevision = expectInteger(body.baseRevision, "baseRevision", 0, Number.MAX_SAFE_INTEGER);
+    const clientGeneration = body.clientGeneration === undefined ? 1 :
+      expectInteger(body.clientGeneration, "clientGeneration", 1, 2);
     const payload = validateProgressPayload(body.payload);
     const reminderDays = body.reminderDays === undefined ? undefined : validateReminderDays(body.reminderDays);
-    return { action, baseRevision, payload, reminderDays } as const;
+    return { action, baseRevision, payload, reminderDays, clientGeneration } as const;
   }
   if (action === "restore" || action === "restore_status" || action === "restore_cancel") {
     const operationId = expectString(body.operationId, "operationId", 36);
@@ -139,6 +141,13 @@ export function validateUserAction(body: Record<string, unknown>) {
 
   expectOnlyKeys(body, ["action", "endpoint"], "test notification request");
   return { action, endpoint: validateEndpoint(body.endpoint) } as const;
+}
+
+// V1 builds use the same endpoint but cannot safely edit a V2 snapshot.
+export function requireCompatibleWriter(payload: Record<string, unknown> | null, generation: number) {
+  if (Number(payload?.schemaVersion) >= 35 && generation < 2) {
+    throw new HttpError(409, "CLIENT_UPDATE_REQUIRED", "Update Crest before syncing changes");
+  }
 }
 
 export function validateCronAction(body: Record<string, unknown>) {

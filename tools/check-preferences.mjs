@@ -108,7 +108,8 @@ async function ui(browser,width,shot) {
     await inSettings("#notificationPrivacyInput").selectOption("neutral");
     await inSettings("#refreshTimezoneButton").click();
     assert.equal(await inSettings("#reminderTimezone").textContent(),"America/Los_Angeles");
-    assert.equal(await q("#topStreakScore").textContent(),"0");
+    // The counter eases to the recalculated value over 450ms.
+    await p.waitForFunction(()=>document.querySelector("#topStreakScore").textContent==="0");
     assert.equal(await q(".day-cell.is-today").getAttribute("data-date"),"2026-12-07");
     await context.setOffline(false);
     await p.reload(); await settings(); await action("go:reminders");

@@ -1,6 +1,18 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(5);
+select plan(9);
+
+select ok(has_table_privilege('service_role', 'public.crest_server_secrets', 'SELECT'),
+ 'dispatcher can read its credentials with only the server role');
+select ok(not has_table_privilege('anon', 'public.crest_server_secrets', 'SELECT')
+ and not has_table_privilege('authenticated', 'public.crest_server_secrets', 'SELECT'),
+ 'public and user roles cannot read dispatcher credentials');
+select ok(has_table_privilege('service_role', 'public.push_subscriptions', 'SELECT'),
+ 'server can list reminder subscriptions');
+select ok(has_table_privilege('service_role', 'public.push_subscriptions', 'INSERT')
+ and has_table_privilege('service_role', 'public.push_subscriptions', 'UPDATE')
+ and has_table_privilege('service_role', 'public.push_subscriptions', 'DELETE'),
+ 'server can register, claim and retire subscriptions');
 
 insert into auth.users (id, email) values
  ('11111111-1111-4111-8111-111111111119', 'localization@crest.test'),
