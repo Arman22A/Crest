@@ -1,20 +1,19 @@
-const cacheName = "crest-v2.0-dev.31";
-const vapidPublicKey = "BA1j44cNJV6QoirknYZOiFPQaLiygwxyVmRbaFCcIm3V5lFmTeM-S1SgctoZXNNR5makhB7ip44OcXjDXNMeRQc";
+const cacheName = "crest-v2.0-dev.32";
 const assets = [
   "./",
   "./index.html",
-  "./messages.js?v=4",
+  "./messages.js?v=5",
   "./account-protection.js?v=1",
   "./i18n.js?v=1",
   "./appearance-init.js?v=2",
-  "./styles.css?v=2.0-dev.29",
+  "./styles.css?v=2.0-dev.32",
   "./vendor/supabase-2.110.3.js?v=30",
   "./supabase/functions/_shared/organizer.js?v=2.0-dev.22",
-  "./supabase/functions/_shared/progress-validation.browser.js?v=2",
+  "./supabase/functions/_shared/progress-validation.browser.js?v=3",
   "./backup-storage.js?v=1",
-  "./settings.js?v=2.0-dev.29",
+  "./settings.js?v=2.0-dev.32",
   "./progress-sync.js?v=7",
-  "./script.js?v=2.0-dev.31",
+  "./script.js?v=2.0-dev.32",
   "./assets/figma/challenge-switch.svg",
   "./assets/figma/analytics-rest.svg",
   "./assets/figma/close.svg",
@@ -51,18 +50,17 @@ self.addEventListener("install", (event) => {
     caches.open(cacheName).then(async (cache) => {
       await cache.addAll(assets);
       await Promise.allSettled(fonts.map((font) => cache.add(font)));
+      await self.skipWaiting();
     })
   );
-  self.skipWaiting();
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) => Promise.all(
       keys.filter((key) => key.startsWith("crest-v") && key !== cacheName).map((key) => caches.delete(key))
-    ))
+    )).then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener("fetch", (event) => {
@@ -92,7 +90,8 @@ self.addEventListener("fetch", (event) => {
 });
 
 self.addEventListener("push", (event) => {
-  const payload = event.data ? event.data.json() : {};
+  let payload = {};
+  try { payload = event.data?.json() || {}; } catch { /* Show a generic notification. */ }
   const title = payload.title || "Crest";
   const incompleteCount = Number(payload.incompleteCount) || 0;
   const options = {
@@ -117,13 +116,18 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetUrl = new URL(event.notification.data?.url || "./index.html", self.location.href).href;
+  const scope = self.registration.scope;
+  let targetUrl = new URL("index.html", scope).href;
+  try {
+    const requested = new URL(event.notification.data?.url || targetUrl, scope);
+    if (requested.href.startsWith(scope)) targetUrl = requested.href;
+  } catch { /* Use the installed app's start page. */ }
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    const current = windows.find((client) => new URL(client.url).origin === new URL(targetUrl).origin);
+    const current = windows.find((client) => client.url.startsWith(scope));
     if (current) {
       const navigated = "navigate" in current ? await current.navigate(targetUrl) : current;
-      return navigated.focus();
+      if (navigated) return navigated.focus();
     }
     return self.clients.openWindow(targetUrl);
   })());
@@ -131,22 +135,8 @@ self.addEventListener("notificationclick", (event) => {
 
 self.addEventListener("pushsubscriptionchange", (event) => {
   event.waitUntil((async () => {
-    try {
-      await self.registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(vapidPublicKey)
-      });
-    } catch {
-      // The authenticated page retries when it next becomes visible.
-    }
     const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    windows.forEach((client) => client.postMessage({ type: "CREST_PUSH_SUBSCRIPTION_CHANGED" }));
+    windows.filter((client) => client.url.startsWith(self.registration.scope))
+      .forEach((client) => client.postMessage({ type: "CREST_PUSH_SUBSCRIPTION_CHANGED" }));
   })());
 });
-
-function urlBase64ToUint8Array(value) {
-  const padding = "=".repeat((4 - (value.length % 4)) % 4);
-  const base64 = (value + padding).replace(/-/g, "+").replace(/_/g, "/");
-  const raw = atob(base64);
-  return Uint8Array.from([...raw].map((character) => character.charCodeAt(0)));
-}

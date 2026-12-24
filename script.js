@@ -2,6 +2,7 @@
   const i18n = window.CrestI18n;
   const { t } = i18n;
   const protection = window.CrestAccountProtection;
+  const appearance = window.CrestAppearance;
   const planStartDate = new Date(2026, 6, 4);
   const planEndDate = new Date(2026, 7, 4);
   const legacyStorageKey = "month-progress-v1";
@@ -19,6 +20,8 @@
   const cloudFunctionUrl = secureCloudRollout ? secureCloudFunctionUrl : legacyCloudFunctionUrl;
   const cloudPublishableKey = "sb_publishable_CDziEC3GM9o0di7zIqw9vw_PgeCT9oJ";
   const vapidPublicKey = "BA1j44cNJV6QoirknYZOiFPQaLiygwxyVmRbaFCcIm3V5lFmTeM-S1SgctoZXNNR5makhB7ip44OcXjDXNMeRQc";
+  let notificationOperation = Promise.resolve();
+  let confirmedNotificationEndpoint;
   const calendarBlue = "#286fb4";
   const authClient = localPreview ? null : window.supabase.createClient(supabaseUrl, cloudPublishableKey, {
     auth: { persistSession: true, autoRefreshToken: true, flowType: "pkce", detectSessionInUrl: false, experimental: { passkey: true } }
@@ -74,8 +77,6 @@
   let calendarScale = calendarView.scale;
   let dateSelection = null;
   let selectedKey = calendarView.selected;
-  let activeModal = null;
-  let isEditingDay = false;
   let cloudSaveTimer = null;
   let cloudPullTimer = null;
   let isApplyingCloud = false;
@@ -85,9 +86,6 @@
   let calendarTouchStart = null;
   let calendarTouchClickBlockedUntil = 0;
   let dateWatchTimer = null;
-  let notesCloudSaveTimer = null;
-  let isNotesComposing = false;
-  let activeProfilePage = "overview";
   let editingCalendarId = null;
   let selectedCalendarIcon = "calendar";
   const calendarGrid = document.querySelector("#calendarGrid");
@@ -115,29 +113,12 @@
   const nextMonthButton = document.querySelector("#nextMonth");
   const todayButton = document.querySelector("#todayButton");
   const dayModal = document.querySelector("#dayModal");
-  const dayPanel = dayModal.querySelector(".day-panel");
-  const modalBackdrop = document.querySelector("#modalBackdrop");
-  const closeDay = document.querySelector("#closeDay");
-  const profileModal = document.querySelector("#profileModal");
-  const profileBackdrop = document.querySelector("#profileBackdrop");
-  const closeProfile = document.querySelector("#closeProfile");
   const profileButton = document.querySelector("#profileButton");
-  const profileButtonPhoto = document.querySelector("#profileButtonPhoto");
-  const profileTitle = document.querySelector("#profileTitle");
-  const avatarButton = document.querySelector("#avatarButton");
   const changePhotoButton = document.querySelector("#changePhotoButton");
   const fitPhotoButton = document.querySelector("#fitPhotoButton");
   const photoInput = document.querySelector("#photoInput");
-  const profilePhoto = document.querySelector("#profilePhoto");
-  const avatarFallback = document.querySelector("#avatarFallback");
-  const selectedWeekday = document.querySelector("#selectedWeekday");
   const selectedDate = document.querySelector("#selectedDate");
-  const selectedDayNumber = document.querySelector("#selectedDayNumber");
-  const selectedCalendarName = document.querySelector("#selectedCalendarName");
-  const loadPill = document.querySelector("#loadPill");
-  const dayFocus = document.querySelector("#dayFocus");
   const taskList = document.querySelector("#taskList");
-  const editDayButton = document.querySelector("#editDayButton");
   const addTaskButton = document.querySelector("#addTaskButton");
   const taskModal = document.querySelector("#taskModal");
   const taskModalBackdrop = document.querySelector("#taskModalBackdrop");
@@ -166,24 +147,10 @@
   const saveTaskTypeButton = document.querySelector("#saveTaskTypeButton");
   const saveTaskButton = document.querySelector("#saveTaskButton");
   const deleteTaskButton = document.querySelector("#deleteTaskButton");
-  const energyRange = document.querySelector("#energyRange");
-  const energyValue = document.querySelector("#energyValue");
-  const dayNotes = document.querySelector("#dayNotes");
-  const habitScore = document.querySelector("#habitScore");
-  const workScore = document.querySelector("#workScore");
-  const sportScore = document.querySelector("#sportScore");
-  const streakScore = document.querySelector("#streakScore");
   const topStreakScore = document.querySelector("#topStreakScore");
   const streakFlame = document.querySelector("#streakFlame");
-  const goalBand = document.querySelector("#goalBand");
-  const profileCalendarSummary = document.querySelector("#profileCalendarSummary");
   const calendarSettingsList = document.querySelector("#calendarSettingsList");
   const taskTypeSettingsList = document.querySelector("#taskTypeSettingsList");
-  const profileTabs = document.querySelectorAll("[data-profile-tab]");
-  const profilePages = document.querySelectorAll("[data-profile-page]");
-  const newGoalKicker = document.querySelector("#newGoalKicker");
-  const newGoalTitle = document.querySelector("#newGoalTitle");
-  const addGoalButton = document.querySelector("#addGoalButton");
   const profileNameInput = document.querySelector("#profileNameInput");
   const saveProfileNameButton = document.querySelector("#saveProfileName");
   const syncNowButton = document.querySelector("#syncNowButton");
@@ -201,9 +168,6 @@
   const notificationPrivacyInput = document.querySelector("#notificationPrivacyInput");
   const reminderPermission = document.querySelector("#reminderPermission");
   const preferenceNotice = document.querySelector("#preferenceNotice");
-  const themeChoices = document.querySelectorAll("[data-theme-choice]");
-  const accentChoices = document.querySelectorAll("[data-accent-choice]");
-  const appearance = window.CrestAppearance;
   const systemTheme = appearance.preference;
   const appRoot = document.querySelector("#appRoot");
   const authScreen = document.querySelector("#authScreen");
@@ -276,7 +240,6 @@
       });
     }
   }
-  // Reuse the existing day editor and storage bindings in the calendar flow.
   document.querySelector("#scheduleSlot").appendChild(dayModal);
   document.querySelector("#headerStreak").appendChild(topStreakScore.closest(".streak-chip"));
   document.querySelectorAll("[data-organizer-page]").forEach((button) => {
@@ -287,15 +250,11 @@
   document.querySelector("#openOrganizerSearch").addEventListener("click", openOrganizerSearch);
   document.querySelector("#openRailSearch").addEventListener("click", openOrganizerSearch);
   bindOrganizerRail();
-  dayModal.className = "day-schedule";
-  dayModal.setAttribute("aria-hidden", "false");
-  dayModal.querySelector(".day-actions").prepend(addTaskButton);
   applyTheme(state.theme || "light");
   applyAccent(state.accent);
   renderCalendarNavigation();
   renderCalendar();
   renderStats();
-  renderGoals();
   renderCalendarSettings();
   renderTaskTypeSettings();
   renderProfilePhoto();
@@ -371,17 +330,9 @@
     calendarTouchStart = null;
   });
   window.addEventListener("resize", () => requestAnimationFrame(() => centerActiveCalendarTab("auto")));
-  avatarButton.addEventListener("click", () => photoInput.click());
   changePhotoButton.addEventListener("click", () => photoInput.click());
   fitPhotoButton.addEventListener("click", fitCurrentPhoto);
   photoInput.addEventListener("change", handlePhotoChange);
-  closeDay.addEventListener("click", closeDayModal);
-  modalBackdrop.addEventListener("click", closeDayModal);
-  closeProfile.addEventListener("click", closeProfileModal);
-  profileBackdrop.addEventListener("click", closeProfileModal);
-  editDayButton.addEventListener("click", toggleDayEditor);
-  dayFocus.addEventListener("blur", saveDayFocus);
-  dayFocus.addEventListener("keydown", handleFocusKeydown);
   addTaskButton.addEventListener("click", openAddTaskEditor);
   taskModalBackdrop.addEventListener("click", closeTaskEditor);
   closeTaskEditorButton.addEventListener("click", closeTaskEditor);
@@ -398,21 +349,12 @@
   newTaskTypeName.addEventListener("keydown", (event) => {
     if (event.key === "Enter") saveNewTaskType();
   });
-  addGoalButton.addEventListener("click", addGoal);
   saveProfileNameButton.addEventListener("click", saveProfileName);
   syncNowButton.addEventListener("click", () => pullCloudState({ pushIfEmpty: true }));
   logoutButton.addEventListener("click", logoutAccount);
   deleteDeviceDataButton.addEventListener("click", logoutAndDeleteDeviceData);
   loginTab.addEventListener("click", () => showAuthMode("login"));
   loginForm.addEventListener("submit", loginAccount);
-  document.querySelector("#showOrganizerBackups").onclick = openOrganizerBackups;
-  document.querySelector("#showOrganizerDevices").onclick = openOrganizerDevices;
-  document.querySelector("#showOrganizerAgents").onclick = openOrganizerAgents;
-  const lockSetting = document.querySelector("#screenLockSetting");
-  lockSetting.onchange = () => {
-    localStorage.setItem(`${storageKey}:lock-v2`, lockSetting.value);
-    protection.writeLock(localStorage, storageKey, false, Date.now());
-  };
   const settings = window.CrestSettings.mount(settingsSpace, {
     state, localPreview, escapeHtml, authClient, account: () => !screenLocked && currentSession,
     setTheme: (theme) => applyTheme(theme, { save: true }), setAccent: (accent) => applyAccent(accent, { save: true }),
@@ -430,7 +372,10 @@
       saveState();
     },
     lockValue: () => localStorage.getItem(`${storageKey}:lock-v2`) || "0",
-    setLock: (value) => { lockSetting.value = value; lockSetting.onchange(); },
+    setLock: (value) => {
+      localStorage.setItem(`${storageKey}:lock-v2`, value);
+      protection.writeLock(localStorage, storageKey, false, Date.now());
+    },
     logout: logoutAccount, sync: () => pullCloudState({ pushIfEmpty: true }),
     syncStatus: () => syncStatus.textContent, rpc: organizerRpc,
     syncConflict: () => state.localSync?.conflict, resolveSyncConflict,
@@ -459,17 +404,6 @@
     passkeySupported: () => Boolean(window.isSecureContext && window.PublicKeyCredential && authClient?.auth?.passkey),
     passkeyCancelled
   });
-  document.querySelector("#exportOrganizerCsv").onclick = exportOrganizerCsv;
-  document.querySelector("#printOrganizerAnalytics").onclick = () => {
-    closeProfileModal();
-    showOrganizerPage("analytics");
-    window.print();
-  };
-  document.querySelector("#hapticToggle").onchange = (event) => {
-    state.haptics = event.target.checked;
-    state.hapticsUpdatedAt = new Date().toISOString();
-    saveState();
-  };
   const passkeyLogin = document.querySelector("#passkeyLogin");
   const passkeyLoginAvailable = Boolean(window.isSecureContext && window.PublicKeyCredential && authClient?.auth.signInWithPasskey);
   passkeyLogin.hidden = !passkeyLoginAvailable;
@@ -489,20 +423,6 @@
   cancelRecovery.onclick = () => void leaveRecovery();
   recoveryRequest.onsubmit = requestPasswordRecovery;
   recoveryPassword.onsubmit = finishPasswordRecovery;
-  document.querySelector("#registerPasskey").onclick = async () => {
-    if (!currentSession) return;
-    try {
-      const { error } = await authClient.auth.registerPasskey();
-      showOrganizerSettingsStatus(error ? t("ui.passkey_creation_was_cancelled_or_is_unavailable") : t("ui.passkey_added"));
-    } catch { showOrganizerSettingsStatus(t("ui.could_not_create_a_passkey")); }
-  };
-  document.querySelector("#signOutOthers").onclick = async () => {
-    if (!currentSession || !window.confirm(t("ui.sign_out_of_crest_on_all_other"))) return;
-    try {
-      const { error } = await authClient.auth.signOut({ scope: "others" });
-      showOrganizerSettingsStatus(error ? t("ui.could_not_end_the_other_sessions") : t("ui.other_sessions_ended"));
-    } catch { showOrganizerSettingsStatus(t("ui.could_not_end_the_other_sessions")); }
-  };
   reminderToggle.addEventListener("change", handleReminderToggle);
   morningTimeInput.addEventListener("change", saveReminderSettings);
   eveningTimeInput.addEventListener("change", saveReminderSettings);
@@ -514,15 +434,6 @@
   saveCalendarButton.addEventListener("click", saveCalendarFromEditor);
   deleteCalendarButton.addEventListener("click", deleteCalendarFromEditor);
   calendarIconOptions.addEventListener("click", handleCalendarIconChoice);
-  profileTabs.forEach((button) => {
-    button.addEventListener("click", () => showProfilePage(button.dataset.profileTab));
-  });
-  themeChoices.forEach((button) => {
-    button.addEventListener("click", () => applyTheme(button.dataset.themeChoice, { save: true }));
-  });
-  accentChoices.forEach((button) => {
-    button.addEventListener("click", () => applyAccent(button.dataset.accentChoice, { save: true }));
-  });
   systemTheme.addEventListener("change", () => {
     if (state.theme === "system") applyTheme("system");
   });
@@ -546,36 +457,6 @@
       closeTaskEditor();
       return;
     }
-    if (activeModal === "day") closeDayModal();
-    if (activeModal === "profile") closeProfileModal();
-  });
-
-  energyRange.addEventListener("input", () => {
-    const entry = ensureEntry(selectedKey);
-    entry.energy = Number(energyRange.value);
-    entry.updatedAt = new Date().toISOString();
-    energyValue.textContent = entry.energy;
-    saveState();
-  });
-
-  dayNotes.addEventListener("compositionstart", () => {
-    isNotesComposing = true;
-    clearTimeout(notesCloudSaveTimer);
-    notesCloudSaveTimer = null;
-  });
-
-  dayNotes.addEventListener("compositionend", () => {
-    isNotesComposing = false;
-    saveNotesDraft({ cloudDelay: 1400 });
-  });
-
-  dayNotes.addEventListener("input", () => {
-    saveNotesDraft({ cloudDelay: isNotesComposing ? null : 1400 });
-  });
-
-  dayNotes.addEventListener("blur", () => {
-    isNotesComposing = false;
-    saveNotesDraft({ cloudDelay: 100 });
   });
 
   window.addEventListener("online", handleAppResume);
@@ -737,7 +618,6 @@
     closePrivateSurfaces();
     if (cloudPullTimer) clearInterval(cloudPullTimer);
     clearTimeout(cloudSaveTimer);
-    clearTimeout(notesCloudSaveTimer);
     cloudPullTimer = null;
     renderAccount();
     setAuthStatus(message, type);
@@ -903,7 +783,6 @@
     deleteDeviceDataButton.disabled = true;
     setSyncStatus(t("ui.signing_out"), "busy");
     try {
-      captureActiveNotesDraft();
       const synced = await pushCloudState({ forLogout: true });
       if (!synced) {
         setSyncStatus(t("ui.your_latest_changes_are_not_in_the"), "error");
@@ -931,7 +810,6 @@
     logoutButton.disabled = true;
     deleteDeviceDataButton.disabled = true;
     setSyncStatus(t("ui.saving_all_changes_to_the_cloud_first"), "busy");
-    captureActiveNotesDraft();
     const synced = await pushCloudState({ forLogout: true });
     if (!synced) {
       setSyncStatus(t("ui.removal_stopped_could_not_safely_save_your"), "error");
@@ -971,29 +849,39 @@
   }
 
   async function revokeDeviceNotification(options = {}) {
+    try {
+      return await queueNotificationUpdate(() => revokeDeviceNotificationLocked(options));
+    } catch {
+      return !options.strict;
+    }
+  }
+
+  async function revokeDeviceNotificationLocked(options) {
+    confirmedNotificationEndpoint = undefined;
     let serverRevoked = true;
     let browserRevoked = true;
     const settings = getSyncSettings({ silent: true });
-    if (state.notificationEndpoint) {
-      if (!settings) {
-        serverRevoked = false;
-      } else {
-        try {
-          await cloudRequest("unsubscribe", settings, { endpoint: state.notificationEndpoint });
-        } catch {
-          serverRevoked = false;
-        }
-      }
-    }
-
+    const endpoints = new Set([state.notificationEndpoint].filter(Boolean));
     try {
       if ("serviceWorker" in navigator) {
         const registration = await navigator.serviceWorker.getRegistration();
         const subscription = await registration?.pushManager.getSubscription();
-        if (subscription) browserRevoked = await subscription.unsubscribe();
+        if (subscription) {
+          endpoints.add(subscription.endpoint);
+          await subscription.unsubscribe();
+          browserRevoked = !await registration.pushManager.getSubscription();
+        }
       }
     } catch {
       browserRevoked = false;
+    }
+    for (const endpoint of endpoints) {
+      try {
+        if (!settings) throw new Error("No notification session");
+        await cloudRequest("unsubscribe", settings, { endpoint });
+      } catch {
+        serverRevoked = false;
+      }
     }
 
     if (serverRevoked || browserRevoked) {
@@ -1319,16 +1207,6 @@
     return store;
   }
 
-  function effectiveDay(day) {
-    const custom = calendarStore().dayPlans[day.key];
-    if (!custom) return day;
-    return {
-      ...day,
-      focus: custom.focus || day.focus,
-      tasks: Array.isArray(custom.tasks) ? custom.tasks : day.tasks
-    };
-  }
-
   function dayForDate(date, calendarId = activeCalendar().id) {
     const key = formatKey(date);
     const normalizedDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
@@ -1457,6 +1335,7 @@
     state.dayPlans = state.dayPlans && typeof state.dayPlans === "object" ? state.dayPlans : {};
     restoreLegacyLockedDays();
     migrateLegacyCalendarData(fallbackUpdatedAt);
+    state.theme = appearance.theme(state.theme);
     state.schemaVersion = 35;
     state.calendars = normalizeCalendars(state.calendars);
     state.activeCalendarId = calendarById(state.activeCalendarId || "tasks").id;
@@ -1521,7 +1400,7 @@
       const allTasks = Array.isArray(custom.tasks) ? cloneTasks(custom.tasks) : includeStarter ? cloneTasks(baseDay.tasks) : [];
       const sourceEntry = sourceEntries[key] && typeof sourceEntries[key] === "object"
         ? sourceEntries[key]
-        : { tasks: {}, energy: 5, notes: "", updatedAt: fallbackUpdatedAt };
+        : { tasks: {}, updatedAt: fallbackUpdatedAt };
       const groups = {
         tasks: allTasks.filter((task) => !["habit", "sport"].includes(task.type)),
         habits: allTasks.filter((task) => task.type === "habit"),
@@ -1546,12 +1425,13 @@
             Object.defineProperty(completed, taskId, { value: Boolean(done), enumerable: true, writable: true, configurable: true });
           }
         });
-        store.entries[key] ??= {
-          tasks: completed,
-          energy: calendarId === "tasks" ? Number(sourceEntry.energy) || 5 : 5,
-          notes: calendarId === "tasks" ? String(sourceEntry.notes || "") : "",
-          updatedAt: sourceEntry.updatedAt || fallbackUpdatedAt
-        };
+        const historicalEnergy = sourceEntry.energy == null || sourceEntry.energy === "" ? NaN : Number(sourceEntry.energy);
+        const entry = store.entries[key] ??= { tasks: completed, updatedAt: sourceEntry.updatedAt || fallbackUpdatedAt };
+        if (calendarId === "tasks") {
+          if (!Object.hasOwn(entry, "energy") && Number.isInteger(historicalEnergy) &&
+              historicalEnergy >= 0 && historicalEnergy <= 10) entry.energy = historicalEnergy;
+          if (!Object.hasOwn(entry, "notes") && typeof sourceEntry.notes === "string") entry.notes = sourceEntry.notes;
+        }
       });
     });
 
@@ -1759,8 +1639,6 @@
     const nextToday = currentDayDate(now);
     if (formatKey(nextToday) === formatKey(today)) return false;
     if (selectedKey === formatKey(today) && !taskModal.classList.contains("is-open")) {
-      captureActiveNotesDraft();
-      dayNotes.blur();
       selectedKey = formatKey(nextToday);
       if (formatKey(calendarAnchor) === formatKey(today)) calendarAnchor = nextToday;
       persistCalendarView();
@@ -1781,8 +1659,7 @@
   function handleAppResume() {
     if (screenLocked || authBlocked || appRoot.inert) return;
     refreshCurrentDate();
-    pullCloudState({ auto: true });
-      refreshNotificationSubscription();
+    void pullCloudState({ auto: true }).then(() => refreshNotificationSubscription());
   }
 
   function openRequestedDay() {
@@ -1794,23 +1671,6 @@
     const url = new URL(window.location.href);
     url.searchParams.delete("date");
     window.history.replaceState({}, "", url);
-  }
-
-  function defaultGoals() {
-    return [
-      { id: "sport", kicker: "Спорт", title: "3 раза в неделю" },
-      { id: "english", kicker: "Английский", title: "15 минут в день" },
-      { id: "design", kicker: "Веб-дизайн", title: "1 час в день" },
-      { id: "product", kicker: "Продукт", title: "первые клиенты" },
-      { id: "mvp", kicker: "MVP", title: "чат-бот для вуза" }
-    ];
-  }
-
-  function goals() {
-    if (!Array.isArray(state.goals)) {
-      state.goals = state.useStarterTemplate === false ? [] : defaultGoals();
-    }
-    return state.goals;
   }
 
   function calendarIconNames() {
@@ -1878,7 +1738,6 @@
     activeCalendarTitle.textContent = calendarName(current);
     activeCalendarLabel.textContent = calendarDescription(current);
     document.documentElement.style.setProperty("--calendar-accent", current.color);
-    renderProfileCalendarSummary();
 
     requestAnimationFrame(() => centerActiveCalendarTab("smooth"));
   }
@@ -1892,41 +1751,13 @@
 
   function switchCalendar(calendarId) {
     if (!calendars().some((calendar) => calendar.id === calendarId)) return;
-    captureActiveNotesDraft();
-    dayNotes.blur();
     closeTaskEditor();
-    isEditingDay = false;
     state.activeCalendarId = calendarId;
     state.activeCalendarUpdatedAt = new Date().toISOString();
     saveState();
     renderCalendarNavigation();
     renderCalendar();
     renderStats();
-    if (activeModal === "day") renderDay();
-  }
-
-  function renderProfileCalendarSummary() {
-    if (!profileCalendarSummary) return;
-    profileCalendarSummary.innerHTML = "";
-    calendars().forEach((calendar) => {
-      const day = effectiveDayForCalendar(dayForDate(today, calendar.id), calendar.id);
-      const entry = readEntryForCalendar(day.key, calendar.id);
-      const done = day.tasks.filter((task) => entry.tasks[task.id]).length;
-      const row = document.createElement("button");
-      row.type = "button";
-      row.className = "profile-calendar-row";
-      row.style.setProperty("--calendar-color", calendar.color);
-      row.innerHTML = `
-        <span class="profile-calendar-row-icon">${calendarIconSvg(calendar.icon)}</span>
-        <span><strong>${escapeHtml(calendarName(calendar))}</strong><small>${t("ui.of_today", { p2: done, p3: day.tasks.length })}</small></span>
-        <span class="profile-calendar-row-count">${day.tasks.length - done}</span>
-      `;
-      row.addEventListener("click", () => {
-        switchCalendar(calendar.id);
-        closeProfileModal();
-      });
-      profileCalendarSummary.appendChild(row);
-    });
   }
 
   function effectiveDayForCalendar(day, calendarId) {
@@ -1937,26 +1768,6 @@
       focus: custom.focus || day.focus,
       tasks: Array.isArray(custom.tasks) ? custom.tasks : day.tasks
     };
-  }
-
-  function showProfilePage(pageName) {
-    activeProfilePage = ["overview", "goals", "reminders", "settings"].includes(pageName)
-      ? pageName
-      : "overview";
-    profileTabs.forEach((button) => {
-      const active = button.dataset.profileTab === activeProfilePage;
-      button.classList.toggle("is-active", active);
-      button.setAttribute("aria-selected", String(active));
-    });
-    profilePages.forEach((page) => {
-      const active = page.dataset.profilePage === activeProfilePage;
-      page.classList.toggle("is-active", active);
-      page.hidden = !active;
-    });
-    if (activeProfilePage === "settings") {
-      renderCalendarSettings();
-      renderTaskTypeSettings();
-    }
   }
 
   function renderCalendarSettings() {
@@ -2003,7 +1814,7 @@
     calendarEditorModal.classList.remove("is-open");
     calendarEditorModal.setAttribute("aria-hidden", "true");
     editingCalendarId = null;
-    if (!dayModal.classList.contains("is-open") && !profileModal.classList.contains("is-open")) {
+    if (!taskModal.classList.contains("is-open")) {
       document.body.classList.remove("modal-open");
     }
   }
@@ -2374,50 +2185,11 @@
   }
 
   function openDay(key, { render = true } = {}) {
-    captureActiveNotesDraft();
-    dayNotes.blur();
     closeTaskEditor();
     selectedKey = key;
     calendarAnchor = dayForKey(key).date;
     persistCalendarView();
-    isEditingDay = false;
     if (render) renderCalendar();
-  }
-
-  function closeDayModal() {
-    closeTaskEditor();
-    activeModal = null;
-    document.body.classList.remove("modal-open");
-  }
-
-  function openProfile() {
-    activeModal = "profile";
-    showProfilePage("settings");
-    document.querySelector("#hapticToggle").checked = state.haptics !== false;
-    document.querySelector("#organizerSettingsStatus").hidden = true;
-    document.querySelector("#registerPasskey").hidden = !currentSession || passkeyLogin.hidden;
-    document.querySelector("#signOutOthers").hidden = !currentSession;
-    document.querySelector("#showOrganizerDevices").hidden = !currentSession;
-    document.querySelector("#showOrganizerAgents").hidden = !currentSession;
-    lockSetting.disabled = !currentSession;
-    lockSetting.value = localStorage.getItem(`${storageKey}:lock-v2`) || "0";
-    renderStats();
-    renderGoals();
-    renderCalendarSettings();
-    renderTaskTypeSettings();
-    renderProfilePhoto();
-    renderAccount();
-    profileModal.classList.add("is-open");
-    profileModal.setAttribute("aria-hidden", "false");
-    document.body.classList.add("modal-open");
-    closeProfile.focus();
-  }
-
-  function closeProfileModal() {
-    activeModal = null;
-    profileModal.classList.remove("is-open");
-    profileModal.setAttribute("aria-hidden", "true");
-    document.body.classList.remove("modal-open");
   }
 
   function handlePhotoChange(event) {
@@ -2597,16 +2369,7 @@
     const photo = state.profilePhoto;
     const hasPhoto = Boolean(photo);
     const name = state.profileName || (currentSession ? accountDisplayName(currentSession.user) : t("ui.user"));
-    profileTitle.textContent = t("ui.settings");
     profileNameInput.value = name;
-    avatarFallback.textContent = name.trim().charAt(0).toUpperCase() || "C";
-    profilePhoto.src = hasPhoto ? photo : "";
-    profilePhoto.hidden = !hasPhoto;
-    profileButtonPhoto.src = hasPhoto ? photo : "";
-    profileButtonPhoto.hidden = !hasPhoto;
-    avatarFallback.hidden = hasPhoto;
-    profileButton.classList.toggle("has-photo", hasPhoto);
-    avatarButton.classList.toggle("has-photo", hasPhoto);
     fitPhotoButton.disabled = !hasPhoto;
   }
 
@@ -2616,12 +2379,6 @@
     if (!reducedMotion.matches && root.dataset.theme !== (selectedTheme === "dark" ||
         (selectedTheme === "system" && systemTheme.matches) ? "dark" : "light")) root.classList.add("theme-fade");
     appearance.applyTheme(selectedTheme);
-
-    themeChoices.forEach((button) => {
-      const isSelected = button.dataset.themeChoice === selectedTheme;
-      button.classList.toggle("is-active", isSelected);
-      button.setAttribute("aria-pressed", String(isSelected));
-    });
 
     if (options.save) {
       state.theme = selectedTheme;
@@ -2633,9 +2390,6 @@
   function applyAccent(accent, { save = false } = {}) {
     const selected = appearance.accent(accent);
     document.documentElement.dataset.accent = selected;
-    accentChoices.forEach((button) => {
-      button.setAttribute("aria-pressed", String(button.dataset.accentChoice === selected));
-    });
     if (save) {
       state.accent = selected;
       state.accentUpdatedAt = new Date().toISOString();
@@ -2694,30 +2448,8 @@
 
   function renderDay() {
     const sourceDay = dayForKey(selectedKey);
-    const day = effectiveDay(sourceDay);
-    const entry = ensureEntry(sourceDay.key);
-    const status = dayStatus(day, entry);
-    selectedWeekday.textContent = weekdayLabel(sourceDay.date);
-    selectedDayNumber.textContent = sourceDay.date.getDate();
     const dateLabel = sourceDay.date.getFullYear() !== today.getFullYear() ? formatFullDate(sourceDay.date) : formatDate(sourceDay.date);
     selectedDate.textContent = `${dateLabel}, ${i18n.date(sourceDay.date, { weekday: "long" })}`;
-    selectedCalendarName.textContent = calendarName(activeCalendar());
-    loadPill.textContent = status.label;
-    loadPill.className = `load-pill ${status.kind}`;
-    dayFocus.textContent = day.focus === "Без фокуса" && !calendarStore(activeCalendar().id).dayPlans[sourceDay.key]?.focus
-      ? t("ui.no_focus_set") : day.focus;
-    editDayButton.textContent = isEditingDay ? t("ui.done") : t("ui.edit");
-    dayFocus.contentEditable = isEditingDay ? "true" : "false";
-    dayFocus.classList.toggle("is-editable", isEditingDay);
-    dayFocus.setAttribute("aria-label", isEditingDay ? t("ui.edit_daily_focus") : t("ui.daily_focus"));
-    addTaskButton.hidden = false;
-    energyRange.value = entry.energy;
-    energyRange.disabled = false;
-    energyValue.textContent = entry.energy;
-    if (!isNotesInputActive() && dayNotes.value !== (entry.notes || "")) {
-      dayNotes.value = entry.notes || "";
-    }
-    if (dayNotes.readOnly) dayNotes.readOnly = false;
     taskList.innerHTML = "";
     const rest = restFor(selectedKey);
     const restBanner = document.querySelector("#restBanner");
@@ -2742,7 +2474,7 @@
     orderedTasks.forEach(({ task, calendarId, done, start, end }) => {
       const row = document.createElement("div");
       const type = taskTypeById(task.type);
-      row.className = `task-row ${done ? "done" : ""} ${isEditingDay ? "is-editable" : ""}`;
+      row.className = done ? "task-row done" : "task-row";
       row.style.setProperty("--task-type-color", type.color);
       row.innerHTML = `
         <span class="schedule-time">${start ? `<time>${start}</time>` : t("ui.no_time_set")}${end ? `<time>${end}</time>` : ""}</span>
@@ -3862,12 +3594,6 @@
     if (state.haptics !== false) navigator.vibrate?.(12);
   }
 
-  function showOrganizerSettingsStatus(message) {
-    const status = document.querySelector("#organizerSettingsStatus");
-    status.textContent = message;
-    status.hidden = false;
-  }
-
   function closePrivateSurfaces() {
     document.activeElement?.blur();
     for (const surface of document.querySelectorAll("dialog[open]")) surface.close();
@@ -3877,8 +3603,6 @@
     organizerDialog.replaceChildren();
     closeCalendarEditor();
     closeTaskEditor();
-    closeProfileModal();
-    closeDayModal();
     if (organizerPage === "settings") settings.close();
     if (organizerPage === "settings") showOrganizerPage("calendar");
   }
@@ -3956,143 +3680,7 @@
     return data;
   }
 
-  async function openOrganizerDevices() {
-    showOrganizerDialog(t("ui.devices"), "<div class=\"organizer-form\" data-device-list>" + t("ui.loading") + "</div>");
-    const list = organizerDialog.querySelector("[data-device-list]");
-    try {
-      const devices = await organizerRpc("crest_list_devices");
-      list.replaceChildren();
-      for (const device of devices) {
-        const row = document.createElement("form");
-        row.className = "organizer-form";
-        const agent = device.browser || "";
-        const browser = /Edg\//.test(agent) ? "Edge" : /Firefox\//.test(agent) ? "Firefox"
-          : /Chrome\//.test(agent) ? "Chrome" : /Safari\//.test(agent) ? "Safari" : t("ui.browser");
-        const os = /iPhone|iPad/.test(agent) ? "iOS" : /Android/.test(agent) ? "Android"
-          : /Windows/.test(agent) ? "Windows" : /Macintosh/.test(agent) ? "macOS" : /Linux/.test(agent) ? "Linux" : "";
-        row.innerHTML = `<label>${escapeHtml([browser, os, device.current_device ? t("ui.this_device") : ""].filter(Boolean).join(" · "))}
-          <input name="name" maxlength="80" required></label>
-          <small>${escapeHtml(i18n.date(new Date(device.last_active), { dateStyle: "medium", timeStyle: "short" }))}</small>
-          <div class="organizer-form-actions"><button class="secondary-button compact-button">${t("ui.rename")}</button>
-          ${device.current_device ? "" : "<button type=\"button\" class=\"danger-button\" data-revoke-device>" + t("ui.end_session") + "</button>"}</div>`;
-        row.elements.name.value = device.label || [browser, os].filter(Boolean).join(" · ");
-        row.onsubmit = async (event) => {
-          event.preventDefault();
-          try {
-            if (!await organizerRpc("crest_rename_device", { p_session: device.id, p_label: row.elements.name.value })) throw new Error();
-            await openOrganizerDevices();
-          } catch { showOrganizerDialog(t("ui.device"), "<p>" + t("ui.could_not_save_the_name") + "</p>"); }
-        };
-        const revoke = row.querySelector("[data-revoke-device]");
-        if (revoke) revoke.onclick = async () => {
-          if (!window.confirm(t("ui.end_this_crest_session"))) return;
-          try {
-            await organizerRpc("crest_revoke_device", { p_session: device.id });
-            await openOrganizerDevices();
-          } catch { showOrganizerDialog(t("ui.device"), "<p>" + t("ui.could_not_end_the_session") + "</p>"); }
-        };
-        list.appendChild(row);
-      }
-      if (!devices.length) list.textContent = t("ui.no_active_sessions");
-    } catch { list.textContent = t("ui.the_device_list_is_unavailable"); }
-  }
-
-  async function openOrganizerAgents() {
-    showOrganizerDialog(t("ui.integrations"), `<form class="organizer-form" data-agent-form>
-      <label>${t("ui.agent_name")}<input name="name" maxlength="80" required></label>
-      <label>${t("ui.mode")}<select name="mode"><option value="observe">${t("ui.observer")}</option>
-        <option value="confirm">${t("ui.with_confirmation")}</option><option value="auto">${t("ui.autonomous")}</option></select></label>
-      <fieldset><legend>${t("ui.permissions")}</legend>
-      ${[["schedule.read",t("ui.read_schedule")],["analytics.read",t("ui.read_analytics")],["task.create",t("ui.create_tasks")],
-        ["task.edit",t("ui.edit_tasks")],["task.move",t("ui.move_tasks")],["task.delete",t("ui.delete_tasks")],
-        ["task.complete",t("ui.mark_tasks_complete")],["habit.manage",t("ui.manage_habits")],["rest.manage",t("ui.manage_rest_243")]]
-        .map(([value,label]) => `<label class="inline-choice"><input type="checkbox" name="scope" value="${value}">${label}</label>`).join("")}</fieldset>
-      <button class="primary-button">${t("ui.create_access")}</button>
-      <p data-agent-status role="status" hidden></p>
-      <label data-created-key hidden>${t("ui.passkey")}<input readonly></label></form>
-      <div class="organizer-form" data-agent-list></div>`);
-    const form = organizerDialog.querySelector("[data-agent-form]");
-    const list = organizerDialog.querySelector("[data-agent-list]");
-    const status = (text) => {
-      const field = form.querySelector("[data-agent-status]");
-      field.hidden = false;
-      field.textContent = text;
-    };
-    const refresh = async () => {
-      const data = await organizerRpc("crest_agent_settings");
-      if (!data) throw new Error();
-      list.replaceChildren();
-      for (const agent of data.agents.filter((item) => !item.revoked_at)) {
-        const row = document.createElement("div");
-        row.className = "organizer-form-actions";
-        const name = document.createElement("strong");
-        name.textContent = agent.name;
-        const button = document.createElement("button");
-        button.className = "danger-button";
-        button.textContent = t("ui.revoke");
-        button.onclick = async () => {
-          if (!window.confirm(t("ui.revoke_this_agent_s_access"))) return;
-          try { await organizerRpc("crest_revoke_agent", { p_id: agent.id }); await refresh(); }
-          catch { status(t("ui.could_not_revoke_access")); }
-        };
-        row.append(name, button);
-        list.appendChild(row);
-      }
-      for (const proposal of data.proposals) {
-        const row = document.createElement("section");
-        row.className = "agent-proposal";
-        const label = document.createElement("strong");
-        label.textContent = `${proposal.name} · ${proposal.action}`;
-        const preview = document.createElement("pre");
-        preview.textContent = JSON.stringify(proposal.args, null, 2);
-        row.append(label, preview);
-        if (proposal.status === "pending") for (const [approve, text] of [[true, t("ui.approve")], [false, t("ui.reject")]]) {
-          const button = document.createElement("button");
-          button.className = "secondary-button compact-button";
-          button.textContent = text;
-          button.onclick = async () => {
-            try { await organizerRpc("crest_review_proposal", { p_id: proposal.id, p_approve: approve }); await refresh(); }
-            catch { status(t("ui.could_not_save_the_decision")); }
-          };
-          row.appendChild(button);
-        }
-        list.appendChild(row);
-      }
-      if (data.log.length) {
-        const details = document.createElement("details");
-        const summary = document.createElement("summary");
-        summary.textContent = t("ui.activity_log");
-        details.appendChild(summary);
-        for (const item of data.log) {
-          const line = document.createElement("p");
-          line.textContent = `${i18n.date(new Date(item.created_at), { dateStyle: "medium", timeStyle: "short" })} · ${item.name} · ${item.action} · ${item.outcome}`;
-          details.appendChild(line);
-        }
-        list.appendChild(details);
-      }
-    };
-    form.onsubmit = async (event) => {
-      event.preventDefault();
-      const data = new FormData(form);
-      const mode = data.get("mode");
-      const scope = data.getAll("scope").filter((item) => mode !== "observe" || item.endsWith(".read"));
-      if (!scope.length) { status(t("ui.select_at_least_one_permission")); return; }
-      try {
-        const secret = await organizerRpc("crest_create_agent",
-          { p_name: data.get("name"), p_mode: mode, p_scopes: scope });
-        const field = form.querySelector("[data-created-key]");
-        field.hidden = false;
-        field.querySelector("input").value = secret;
-        status(t("ui.the_key_is_shown_once"));
-        await refresh();
-      } catch { status(t("ui.could_not_create_access")); }
-    };
-    try { await refresh(); }
-    catch { status(t("ui.integrations_are_unavailable")); }
-  }
-
   function organizerBackupPayload() {
-    captureActiveNotesDraft();
     const payload = exportProgressState();
     delete payload.pendingLegacyImport;
     delete payload.recoveryPending;
@@ -4143,7 +3731,6 @@
   }
 
   async function createDeviceBackup({ safety = false } = {}) {
-    captureActiveNotesDraft();
     return updateSharedProgress(async () => {
       if (bootstrapUserId && !getSyncSettings({ silent: true })) return false;
       const backup = organizerBackupEnvelope();
@@ -4159,12 +3746,6 @@
 
   function clearRestoreOperation(id) {
     if (readRestoreOperation() === id) localStorage.removeItem(storageKey + ":restore-operation-v2");
-  }
-
-  function openOrganizerBackups() {
-    closeProfileModal();
-    showOrganizerPage("settings");
-    settings.open("data");
   }
 
   async function restoreOrganizerBackup(payload, sourceKpiMethodVersion) {
@@ -4197,7 +3778,6 @@
     }
     await updateSharedProgress(() => applyCloudState(normalized, null, null));
     try { localStorage.setItem(`${storageKey}:restored-kpi-method`, sourceVersion); } catch {}
-    closeProfileModal();
     showOrganizerPage("calendar");
     return true;
   }
@@ -4240,7 +3820,6 @@
   }
 
   async function reviewRestoreOperation(cancel = false, preserveDraft = false) {
-    captureActiveNotesDraft();
     return withProgressCloudLock(async () => {
       const operationId = readRestoreOperation();
       const syncSettings = getSyncSettings({ silent: true });
@@ -4272,28 +3851,6 @@
       }
     }
     downloadOrganizerFile("crest-schedule.csv", "\ufeff" + lines.join("\r\n"), "text/csv;charset=utf-8");
-  }
-
-  function toggleDayEditor() {
-    isEditingDay = !isEditingDay;
-    if (isEditingDay) ensureDayPlan(selectedKey);
-    if (!isEditingDay) closeTaskEditor();
-    renderDay();
-  }
-
-  function saveDayFocus() {
-    if (!isEditingDay) return;
-    const plan = ensureDayPlan(selectedKey);
-    plan.focus = dayFocus.textContent.trim() || "Без фокуса";
-    plan.updatedAt = new Date().toISOString();
-    saveState();
-    renderCalendar();
-  }
-
-  function handleFocusKeydown(event) {
-    if (event.key !== "Enter") return;
-    event.preventDefault();
-    dayFocus.blur();
   }
 
   function openTaskActions(anchor, taskId, calendarId) {
@@ -4401,7 +3958,7 @@
     document.querySelector("#taskDateLabel").textContent = t("ui.date");
     taskModal.setAttribute("aria-hidden", "true");
     editingTaskId = null;
-    if (!activeModal && !calendarEditorModal.classList.contains("is-open")) {
+    if (!calendarEditorModal.classList.contains("is-open")) {
       document.body.classList.remove("modal-open");
     }
   }
@@ -4732,40 +4289,9 @@
   }
 
   function renderStats() {
-    let habitDone = 0;
-    let habitTotal = 0;
-    let workDone = 0;
-    let workTotal = 0;
-    let sportDone = 0;
-    let sportTotal = 0;
-
-    calendars().forEach((calendar) => {
-      trackedDays(calendar.id).forEach((day) => {
-        if (day.date > today) return;
-        const visibleDay = effectiveDayForCalendar(day, calendar.id);
-        const entry = readEntryForCalendar(day.key, calendar.id);
-        visibleDay.tasks.forEach((task) => {
-          if (task.type === "habit") {
-            habitTotal += 1;
-            if (entry.tasks[task.id]) habitDone += 1;
-          } else if (task.type === "sport") {
-            sportTotal += 1;
-            if (entry.tasks[task.id]) sportDone += 1;
-          } else {
-            workTotal += 1;
-            if (entry.tasks[task.id]) workDone += 1;
-          }
-        });
-      });
-    });
-
     const currentStreak = disciplineStreak();
 
-    habitScore.textContent = `${percent(habitDone, habitTotal)}%`;
-    workScore.textContent = `${percent(workDone, workTotal)}%`;
-    sportScore.textContent = `${sportDone}/${sportTotal}`;
     const streakText = `${currentStreak} ${dayWord(currentStreak)}`;
-    streakScore.textContent = streakText;
     topStreakScore.closest(".streak-chip").setAttribute("aria-label", t("ui.streak_292", { p0: streakText }));
     if (lastDisciplineStreak !== currentStreak) {
       const start = Number(topStreakScore.textContent);
@@ -4798,7 +4324,6 @@
     }
     lastDisciplineStreak = currentStreak;
     updateCalendarStreakBadges();
-    renderProfileCalendarSummary();
   }
 
   function calculateCalendarStreak(calendarId) {
@@ -4835,80 +4360,6 @@
       badge.setAttribute("aria-label", t("ui.streak_293", { p0: streak, p1: dayWord(streak) }));
       badge.innerHTML = `${streakFlameSvg(streak)}<strong>${streak}</strong>`;
     });
-  }
-
-  function trackedDays(calendarId = activeCalendar().id) {
-    const result = new Map();
-    const rangeStart = new Date(Math.max(planStartDate.getTime(), new Date(today.getFullYear(), today.getMonth(), today.getDate() - 29).getTime()));
-    const rangeEnd = new Date(today);
-    for (let date = new Date(rangeStart); date <= rangeEnd; date.setDate(date.getDate() + 1)) {
-      const day = dayForDate(new Date(date), calendarId);
-      result.set(day.key, day);
-    }
-    const store = calendarStore(calendarId);
-    Object.keys(store.dayPlans).forEach((key) => {
-      if (isDateKey(key)) result.set(key, dayForKey(key, calendarId));
-    });
-    Object.keys(store.entries).forEach((key) => {
-      if (isDateKey(key)) result.set(key, dayForKey(key, calendarId));
-    });
-    return Array.from(result.values()).sort((left, right) => left.date - right.date);
-  }
-
-  function renderGoals() {
-    goalBand.innerHTML = "";
-
-    goals().forEach((goal, index) => {
-      const item = document.createElement("div");
-      item.className = "goal-item editable-goal-item";
-      item.innerHTML = `
-        <input class="goal-kicker-input" type="text" value="${escapeAttribute(goal.kicker)}" aria-label="${t("ui.goal_category")}">
-        <input class="goal-title-input" type="text" value="${escapeAttribute(goal.title)}" aria-label="${t("ui.goal_text")}">
-        <button class="icon-button remove-button" type="button" aria-label="${t("ui.delete_goal")}" title="${t("ui.delete")}">×</button>
-      `;
-
-      const kickerInput = item.querySelector(".goal-kicker-input");
-      const titleInput = item.querySelector(".goal-title-input");
-      const removeButton = item.querySelector(".remove-button");
-
-      kickerInput.addEventListener("input", () => updateGoal(index, "kicker", kickerInput.value));
-      titleInput.addEventListener("input", () => updateGoal(index, "title", titleInput.value));
-      removeButton.addEventListener("click", () => removeGoal(index));
-      goalBand.appendChild(item);
-    });
-  }
-
-  function updateGoal(index, field, value) {
-    const list = goals();
-    if (!list[index]) return;
-    list[index][field] = value;
-    state.goalsUpdatedAt = new Date().toISOString();
-    saveState();
-  }
-
-  function addGoal() {
-    const kicker = newGoalKicker.value.trim();
-    const title = newGoalTitle.value.trim();
-    if (!kicker || !title) return;
-
-    goals().push({
-      id: `goal-${Date.now()}`,
-      kicker,
-      title
-    });
-
-    newGoalKicker.value = "";
-    newGoalTitle.value = "";
-    state.goalsUpdatedAt = new Date().toISOString();
-    saveState();
-    renderGoals();
-  }
-
-  function removeGoal(index) {
-    goals().splice(index, 1);
-    state.goalsUpdatedAt = new Date().toISOString();
-    saveState();
-    renderGoals();
   }
 
   function renderAccount() {
@@ -4952,7 +4403,6 @@
     }
     const settings = getSyncSettings({ silent: options.auto });
     if (!settings) return false;
-    captureActiveNotesDraft();
     await readSharedProgress();
     if (state.localSync?.conflict) return showProgressConflict();
     if (!state.localSync?.pending && state.cloudRevision && !state.localSync?.confirmed && !state.syncCode) {
@@ -4994,7 +4444,6 @@
             !result.payload || typeof result.payload !== "object" || Array.isArray(result.payload)) {
             throw new Error("Missing progress acknowledgement");
           }
-          captureActiveNotesDraft();
           const confirmed = normalizeSyncSnapshot(result.payload);
           let pending;
           await updateSharedProgress(async () => {
@@ -5029,7 +4478,6 @@
         } catch (error) {
           const conflict = error?.code === "REVISION_CONFLICT" ? error.details : null;
           if (!conflict || !conflict.payload || !Number.isSafeInteger(conflict.revision)) throw error;
-          captureActiveNotesDraft();
           if (!Number.isSafeInteger(conflict.revision) || conflict.revision <= revision) throw error;
           const confirmed = normalizeSyncSnapshot(conflict.payload);
           const rebased = await updateSharedProgress(async () => {
@@ -5096,16 +4544,6 @@
     }
     if (isCloudBusy) return;
     if (options.auto && cloudSaveTimer) return;
-    if (options.auto && isNotesInputActive()) return;
-    if (notesCloudSaveTimer) {
-      clearTimeout(notesCloudSaveTimer);
-      notesCloudSaveTimer = null;
-      if (options.auto) {
-        scheduleCloudSave(0);
-        return;
-      }
-      return pushCloudState();
-    }
     const settings = getSyncSettings({ silent: options.auto });
     if (!settings) return;
     try { await readSharedProgress(); } catch { return reportProgressStorageError(); }
@@ -5133,7 +4571,6 @@
         !result.payload || typeof result.payload !== "object" || Array.isArray(result.payload) ||
         result.revision < (state.cloudRevision || 0))) throw new Error("Invalid progress response");
       if (result.exists && (!state.localSync?.confirmed || result.revision > state.cloudRevision)) {
-        captureActiveNotesDraft();
         const confirmed = normalizeSyncSnapshot(result.payload);
         if (!state.localSync?.confirmed && state.cloudRevision && !progressSync.equal(before, confirmed)) {
           if ((Date.parse(before.localUpdatedAt) || 0) > (Date.parse(state.cloudUpdatedAt) || 0) || !makeOrganizerBackup()) {
@@ -5264,7 +4701,6 @@
     renderCalendar();
     renderStats();
     if (organizerSearch.open) organizerSearch.dispatchEvent(new Event("search-data-change"));
-    renderGoals();
     renderCalendarSettings();
     renderTaskTypeSettings();
     renderProfilePhoto();
@@ -5320,7 +4756,8 @@
         Authorization: `Bearer ${session.access_token}`,
         "Content-Type": "application/json"
       },
-      body: JSON.stringify({ action, ...data })
+      body: JSON.stringify({ action, ...data }),
+      ...(["subscribe", "unsubscribe", "test_notification"].includes(action) ? { signal: AbortSignal.timeout(10000) } : {})
     });
     const result = await response.json().catch(() => ({}));
     if (epoch === authEpoch && response.status === 401 && !options.retried &&
@@ -5368,13 +4805,19 @@
 
   function buildReminderDays(timezone = state.reminderTimezone) {
     const result = {};
+    let remainingBytes = 250 * 1024;
+    const encoder = new TextEncoder();
     const first = currentDayDate(new Date(), timezone);
     for (let offset = 0; offset <= 45; offset += 1) {
       const date = new Date(first.getFullYear(), first.getMonth(), first.getDate() + offset);
       const key = formatKey(date);
       const rows = agendaRows(key);
-      result[key] = { total: rows.length, incomplete: rows.filter((row) => !row.done)
+      const day = { total: rows.length, incomplete: rows.filter((row) => !row.done).slice(0, 100)
         .map(({ id, task }) => ({ id, title: task.title })) };
+      const bytes = encoder.encode(JSON.stringify({ [key]: day })).length;
+      if (bytes > remainingBytes) break;
+      result[key] = day;
+      remainingBytes -= bytes;
     }
     return result;
   }
@@ -5389,7 +4832,8 @@
     const permission = supported ? Notification.permission : "unsupported";
     const connected = Boolean(getSyncSettings({ silent: true }));
     reminderToggle.disabled = !connected || (!state.remindersEnabled && (!supported || permission === "denied"));
-    testNotificationButton.disabled = !connected || permission !== "granted" || !state.remindersEnabled;
+    testNotificationButton.disabled = !connected || permission !== "granted" || !state.remindersEnabled ||
+      !confirmedNotificationEndpoint || confirmedNotificationEndpoint !== state.notificationEndpoint;
     reminderPermission.textContent = permission === "denied" ? t("ui.permission_is_blocked_in_system_settings")
       : !supported ? t("ui.unavailable_in_this_mode_on_iphone_open")
       : !connected ? t("ui.connect_your_account_to_receive_notifications")
@@ -5423,7 +4867,7 @@
     }
 
     try {
-      const permission = await Notification.requestPermission();
+      const permission = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
       if (permission !== "granted") {
         reminderToggle.checked = false;
         state.remindersEnabled = false;
@@ -5432,33 +4876,19 @@
         return;
       }
 
-      const registration = await navigator.serviceWorker.ready;
-      let subscription = await registration.pushManager.getSubscription();
-      if (!subscription) {
-        subscription = await registration.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(vapidPublicKey)
-        });
-      }
-
       state.remindersEnabled = true;
-      state.notificationEndpoint = subscription.endpoint;
       await saveState({ skipCloud: true });
-      await registerNotificationSubscription(subscription, settings);
-      renderReminderSettings();
-      setReminderStatus(t("ui.notifications_are_on_for_this_device"), "ok");
+      await refreshNotificationSubscription({ showStatus: true });
     } catch (error) {
-      reminderToggle.checked = false;
-      state.remindersEnabled = false;
-      saveState({ skipCloud: true });
       setReminderStatus(t("ui.could_not_enable_notifications_check_your_system"), "error");
     }
   }
 
   async function disableReminders() {
     state.remindersEnabled = false;
+    confirmedNotificationEndpoint = undefined;
     await saveState({ skipCloud: true });
-    if (!await flushDisabledNotification()) {
+    if (!await queueNotificationUpdate(flushDisabledNotification)) {
       setReminderStatus(t("ui.off_on_this_device_crest_will_retry"), "");
       return;
     }
@@ -5466,19 +4896,32 @@
     setReminderStatus(t("ui.notifications_are_off_for_this_device"), "");
   }
 
-  async function flushDisabledNotification() {
+  async function flushDisabledNotification({ permissionRevoked = false } = {}) {
     const endpoint = state.notificationEndpoint;
-    if (!endpoint || state.remindersEnabled) return true;
+    if ((!permissionRevoked && state.remindersEnabled) || (permissionRevoked && Notification.permission === "granted")) return true;
     const settings = getSyncSettings({ silent: true });
-    if (!settings) return false;
+    const endpoints = new Set([endpoint].filter(Boolean));
+    let browserRevoked = true;
     try {
       if (pushSupported()) {
         const registration = await navigator.serviceWorker.getRegistration();
         const subscription = await registration?.pushManager.getSubscription();
-        if (subscription?.endpoint === endpoint) await subscription.unsubscribe().catch(() => {});
+        if (subscription) {
+          endpoints.add(subscription.endpoint);
+          await subscription.unsubscribe();
+          browserRevoked = !await registration.pushManager.getSubscription();
+        }
       }
-      await cloudRequest("unsubscribe", settings, { endpoint });
-      if (!state.remindersEnabled && state.notificationEndpoint === endpoint) {
+    } catch {
+      browserRevoked = false;
+    }
+    try {
+      for (const address of endpoints) {
+        if (!settings) return false;
+        await cloudRequest("unsubscribe", settings, { endpoint: address });
+      }
+      if (!browserRevoked) return false;
+      if (endpoint && state.notificationEndpoint === endpoint && (!state.remindersEnabled || permissionRevoked)) {
         delete state.notificationEndpoint;
         await persistProgress();
       }
@@ -5510,29 +4953,76 @@
     await saveReminderSettings();
   }
 
-  async function refreshNotificationSubscription(options = {}) {
+  function queueNotificationUpdate(action) {
+    const pending = notificationOperation.then(() => navigator.locks
+      ? navigator.locks.request(`${storageKey}:push-subscription`, async () => {
+        await readSharedProgress();
+        return action();
+      })
+      : action());
+    notificationOperation = pending.catch(() => {});
+    return pending;
+  }
+
+  function refreshNotificationSubscription(options = {}) {
+    if (!getSyncSettings({ silent: true })) return Promise.resolve(false);
+    return queueNotificationUpdate(() => reconcileNotificationSubscription(options)).catch(() => {
+      if (options.showStatus) setReminderStatus(t("ui.could_not_update_the_subscription_check_your"), "error");
+      return false;
+    });
+  }
+
+  async function reconcileNotificationSubscription(options = {}) {
     if (readRestoreOperation()) return;
     if (!state.remindersEnabled) return flushDisabledNotification();
-    if (!pushSupported() || Notification.permission !== "granted") return;
+    if (!pushSupported()) return false;
+    if (Notification.permission !== "granted") {
+      confirmedNotificationEndpoint = undefined;
+      renderReminderSettings();
+      return flushDisabledNotification({ permissionRevoked: true });
+    }
     if (state.localSync?.conflict || (state.localSync?.pending &&
       !progressSync.equal(progressSync.reminderValues(state), progressSync.reminderValues(state.localSync.confirmed)))) return;
     const settings = getSyncSettings({ silent: true });
     if (!settings) return;
     try {
-      const registration = await navigator.serviceWorker.ready;
+      const registration = await navigator.serviceWorker.getRegistration();
+      if (!registration?.active) throw new Error("Push worker is not active");
       let subscription = await registration.pushManager.getSubscription();
+      if (options.renewExpired && subscription && subscription.endpoint === state.notificationEndpoint) {
+        await subscription.unsubscribe();
+        subscription = await registration.pushManager.getSubscription();
+        if (subscription && subscription.endpoint === state.notificationEndpoint) throw new Error("Expired subscription not removed");
+      }
       if (!subscription) {
         subscription = await registration.pushManager.subscribe({
           userVisibleOnly: true,
           applicationServerKey: urlBase64ToUint8Array(vapidPublicKey)
         });
       }
-      state.notificationEndpoint = subscription.endpoint;
-      await persistProgress();
+      const previousEndpoint = state.notificationEndpoint;
+      if (previousEndpoint && previousEndpoint !== subscription.endpoint) {
+        confirmedNotificationEndpoint = undefined;
+        await cloudRequest("unsubscribe", settings, { endpoint: previousEndpoint });
+      }
+      if (!state.remindersEnabled || Notification.permission !== "granted") return false;
+      // Persist before the request so a lost response can be reconciled or revoked.
+      if (previousEndpoint !== subscription.endpoint) {
+        state.notificationEndpoint = subscription.endpoint;
+        await persistProgress();
+      }
       await registerNotificationSubscription(subscription, settings);
-      if (options.showStatus) setReminderStatus(t("ui.reminder_settings_updated"), "ok");
+      confirmedNotificationEndpoint = subscription.endpoint;
+      renderReminderSettings();
+      if (options.showStatus || reminderStatus.textContent === t("notifications.registration_pending")) {
+        setReminderStatus(t("ui.notifications_are_on_for_this_device"), "ok");
+      }
+      return true;
     } catch (error) {
-      if (options.showStatus) setReminderStatus(t("ui.could_not_update_the_subscription_check_your"), "error");
+      confirmedNotificationEndpoint = undefined;
+      renderReminderSettings();
+      setReminderStatus(t("notifications.registration_pending"), "error");
+      return false;
     }
   }
 
@@ -5551,7 +5041,7 @@
 
   async function sendTestNotification() {
     const settings = getSyncSettings({ silent: true });
-    if (!settings || !state.remindersEnabled || !state.notificationEndpoint) {
+    if (!settings || !state.remindersEnabled || !confirmedNotificationEndpoint || confirmedNotificationEndpoint !== state.notificationEndpoint) {
       setReminderStatus(t("ui.turn_on_notifications_for_this_device_first"), "error");
       return;
     }
@@ -5561,9 +5051,15 @@
       await cloudRequest("test_notification", settings, { endpoint: state.notificationEndpoint });
       setReminderStatus(t("ui.test_sent_the_notification_should_appear_in"), "ok");
     } catch (error) {
-      setReminderStatus(t("ui.the_test_could_not_be_sent_check"), "error");
+      if (error?.code === "PUSH_SUBSCRIPTION_EXPIRED" || error?.code === "NOT_FOUND") {
+        confirmedNotificationEndpoint = undefined;
+        setReminderStatus(t("notifications.subscription_expired"), "error");
+        void refreshNotificationSubscription({ renewExpired: true });
+      } else {
+        setReminderStatus(t("ui.the_test_could_not_be_sent_check"), "error");
+      }
     } finally {
-      testNotificationButton.disabled = false;
+      renderReminderSettings();
     }
   }
 
@@ -5595,13 +5091,6 @@
     return "streak-level-0";
   }
 
-  function dayStatus(day, entry) {
-    const done = day.tasks.filter((task) => entry.tasks[task.id]).length;
-    if (day.tasks.length > 0 && done === day.tasks.length) return { kind: "done", label: t("ui.done") };
-    if (done > 0) return { kind: "progress", label: t("ui.in_progress_338") };
-    return { kind: "not-started", label: t("ui.not_started") };
-  }
-
   function calendarDayStatus(day, entry) {
     const done = day.tasks.filter((task) => entry.tasks[task.id]).length;
     const total = day.tasks.length;
@@ -5625,48 +5114,14 @@
   function ensureEntry(key, calendarId = activeCalendar().id) {
     const store = calendarStore(calendarId);
     if (!store.entries[key]) {
-      store.entries[key] = { tasks: {}, energy: 5, notes: "", updatedAt: new Date().toISOString() };
+      store.entries[key] = { tasks: {}, updatedAt: new Date().toISOString() };
       store.updatedAt = new Date().toISOString();
     }
     return store.entries[key];
   }
 
-  function readEntry(key) {
-    return readEntryForCalendar(key, activeCalendar().id);
-  }
-
   function readEntryForCalendar(key, calendarId) {
-    return calendarStore(calendarId).entries[key] || { tasks: {}, energy: 5, notes: "" };
-  }
-
-  function isNotesInputActive() {
-    return isNotesComposing || document.activeElement === dayNotes;
-  }
-
-  function captureActiveNotesDraft() {
-    if (!isNotesInputActive()) return false;
-    return saveNotesDraft({ cloudDelay: null });
-  }
-
-  function saveNotesDraft(options = {}) {
-    if (!selectedKey) return false;
-    const entry = ensureEntry(selectedKey);
-    const nextNotes = dayNotes.value;
-    const changed = entry.notes !== nextNotes;
-    if (changed) {
-      entry.notes = nextNotes;
-      entry.updatedAt = new Date().toISOString();
-      saveState({ skipCloud: true, syncChange: true });
-    }
-
-    if (options.cloudDelay !== null && (changed || options.cloudDelay <= 100)) {
-      clearTimeout(notesCloudSaveTimer);
-      notesCloudSaveTimer = setTimeout(() => {
-        notesCloudSaveTimer = null;
-        scheduleCloudSave(0);
-      }, Math.max(0, Number(options.cloudDelay) || 0));
-    }
-    return changed;
+    return calendarStore(calendarId).entries[key] || { tasks: {} };
   }
 
   function readStoredState(key, value = localStorage.getItem(key)) {
@@ -5679,7 +5134,7 @@
 
   function saveState(options = {}) {
     state.localUpdatedAt = new Date().toISOString();
-    const saved = persistProgress({ pending: !options.skipCloud || options.syncChange });
+    const saved = persistProgress({ pending: !options.skipCloud });
     saved.then(() => {
       if (!options.skipCloud) scheduleCloudSave();
     }).catch(reportProgressStorageError);
@@ -5719,7 +5174,7 @@
       }
       const changed = await adoptSharedProgress();
       const result = await action();
-      if (changed && !isCloudBusy && !isNotesInputActive()) renderSyncedProgress();
+      if (changed && !isCloudBusy) renderSyncedProgress();
       return result;
     });
   }
@@ -5980,17 +5435,28 @@
     return (date.getDay() + 6) % 7;
   }
 
-  function percent(done, total) {
-    return total ? Math.round((done / total) * 100) : 0;
-  }
-
   function clamp(value, min, max) {
     return Math.min(Math.max(value, min), max);
   }
 
   if ("serviceWorker" in navigator) {
-    window.addEventListener("load", () => {
-      navigator.serviceWorker.register("sw.js?v=2.0-dev.31").then((registration) => registration.update()).catch(() => {});
-    });
+    const registerWorker = () => {
+      void navigator.serviceWorker.register("sw.js?v=2.0-dev.32").then((registration) => {
+        void registration.update().catch(() => {});
+        if (registration.active) return refreshNotificationSubscription();
+        const worker = registration.installing || registration.waiting;
+        if (worker) {
+          const onState = () => {
+            if (worker.state !== "activated" && worker.state !== "redundant") return;
+            worker.removeEventListener("statechange", onState);
+            if (worker.state === "activated") void refreshNotificationSubscription();
+          };
+          worker.addEventListener("statechange", onState);
+          onState();
+        }
+      }).catch(() => {});
+    };
+    if (document.readyState === "complete") registerWorker();
+    else window.addEventListener("load", registerWorker, { once: true });
   }
 })();

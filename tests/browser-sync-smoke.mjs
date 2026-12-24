@@ -23,6 +23,7 @@ assert.equal(execFileSync("docker", ["port", container, "5432/tcp"], { encoding:
   .split(/\r?\n/)[0].split(":").at(-1).trim(), dbPort);
 const mime = { ".js": "text/javascript", ".html": "text/html", ".css": "text/css", ".svg": "image/svg+xml",
   ".png": "image/png", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json" };
+let workerUpgrade = false;
 // Serve the real app with only the connection constants replaced; block any external traffic.
 const server = createServer(async (req, res) => {
   const path = new URL(req.url, "http://127.0.0.1").pathname;
@@ -56,6 +57,8 @@ const server = createServer(async (req, res) => {
     if (name === "script.js") {
       data = data.toString("utf8").replaceAll(/https:\/\/bclhwefsswxtqtwzppik\.supabase\.co/g, origin + "/test-backend")
         .replace(/const cloudPublishableKey = "[^"]+"/, "const cloudPublishableKey = " + JSON.stringify(key));
+    } else if (name === "sw.js" && workerUpgrade) {
+      data = data.toString("utf8").replace(/const cacheName = "([^"]+)"/, 'const cacheName = "$1-test-upgrade"');
     }
     res.writeHead(200, { "Content-Type": contentType, "Content-Security-Policy":
       "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' " + api });
@@ -75,6 +78,7 @@ async function eventually(fn) {
 }
 try {
   for (const [name, engine, width, height] of [["chromium", chromium, 1440, 900], ["webkit", webkit, 390, 850]]) {
+    workerUpgrade = false;
     const email = "browser-" + randomUUID() + "@example.test";
     const password = randomUUID() + "Ab!";
     const account = await fetch(api + "/auth/v1/admin/users", {
@@ -96,12 +100,20 @@ try {
           reducedMotion: "reduce", hasTouch: width < 600 });
         const page = await context.newPage();
         page.on("pageerror", error => errors.push(error.message));
+        page.on("response", async reply => {
+          if (reply.url().endsWith("/functions/v1/crest-user-api") && reply.status() === 400) {
+            const failure = await reply.json().catch(() => ({}));
+            errors.push(`Edge validation: ${failure.error || reply.status()}`);
+          }
+        });
         page.setDefaultTimeout(10000);
         await page.goto(origin);
         await page.locator("#loginEmail").fill(email);
         await page.locator("#loginPassword").fill(password);
         await page.locator("#loginForm button[type=submit]").click();
-        await page.locator("#addTaskButton").waitFor();
+        await page.locator("#addTaskButton").waitFor().catch(error => {
+          throw new Error(`${name} login did not reach the agenda: ${errors.join("; ")}`, { cause: error });
+        });
         return { context, page };
       }
       async function add(page, title) {
@@ -115,8 +127,14 @@ try {
       }
       const a = await device();
       await a.page.evaluate(() => navigator.serviceWorker.ready);
+      const manifest = await a.page.evaluate(async () => (await fetch(document.querySelector('link[rel="manifest"]').href)).json());
+      assert.equal(manifest.id, "./");
+      assert.equal(manifest.display, "standalone");
+      assert.deepEqual(manifest.icons.map(icon => icon.sizes), ["192x192", "512x512"]);
       await add(a.page, "Connected task");
-      await eventually(async () => (await serverTasks()).includes("Connected task"));
+      await eventually(async () => (await serverTasks()).includes("Connected task")).catch(error => {
+        throw new Error(`${name} first sync failed: ${errors.join("; ")}`, { cause: error });
+      });
       const b = await device();
       await b.page.locator(".task-row").filter({ hasText: "Connected task" }).waitFor();
       // The proxy can cut the backend even for requests originating in the worker.
@@ -164,8 +182,23 @@ try {
       await eventually(async () => Object.values((await stored()).habitMarksV2 || {}).some(mark => mark.value === 1));
       await b.page.reload();
       await b.page.locator(".task-row").filter({ hasText: "Second device task" }).waitFor();
+      const previousCache = await a.page.evaluate(async () => (await caches.keys()).find(key => key.startsWith("crest-v")));
+      assert.ok(previousCache);
+      workerUpgrade = true;
+      await a.page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update().then(() => null));
+      await a.page.waitForFunction(async key => {
+        const keys = await caches.keys();
+        return keys.includes(key + "-test-upgrade") && !keys.includes(key);
+      }, previousCache);
+      await a.page.reload();
+      await a.page.locator(".task-row").filter({ hasText: "QA daily" }).waitFor();
+      await a.page.locator('[data-organizer-page="settings"]').click();
+      await a.page.locator('[data-action="go:integrations"]').click();
+      for (const route of ["api", "mcp", "agents", "agentLog"]) {
+        assert.equal(await a.page.locator(`[data-action="go:${route}"]`).isVisible(), true);
+      }
       assert.deepEqual(errors, []);
-      console.log("PASS", name, width, "Auth, PWA, reconnect, concurrent profiles, task CRUD and linked habit completion");
+      console.log("PASS", name, width, "Auth, PWA manifest/update, reconnect, concurrent profiles, task CRUD and linked habit completion");
     } finally { await browser.close(); }
   }
 } finally {

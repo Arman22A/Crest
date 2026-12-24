@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   dueNow,
   localClock,
+  pushFailure,
   reminderPayload
 } from "../supabase/functions/_shared/reminders.ts";
 
@@ -12,12 +13,22 @@ test("local clock respects the subscription timezone across midnight", () => {
   assert.deepEqual(localClock(instant, "America/New_York"), { date: "2026-08-25", time: "17:30" });
 });
 
-test("a reminder is due only during its two-minute scheduler window", () => {
+test("the scheduler can retry delayed delivery in a bounded same-day window", () => {
   assert.equal(dueNow("09:59", "10:00"), false);
   assert.equal(dueNow("10:00", "10:00"), true);
   assert.equal(dueNow("10:01", "10:00"), true);
-  assert.equal(dueNow("10:02", "10:00"), false);
+  assert.equal(dueNow("10:09", "10:00"), true);
+  assert.equal(dueNow("10:10", "10:00"), false);
+  assert.equal(dueNow("00:01", "23:59"), false);
   assert.equal(dueNow("invalid", "10:00"), false);
+});
+
+test("only terminal provider responses expire a subscription", () => {
+  for (const statusCode of [404, 410]) assert.equal(pushFailure({ statusCode }), "expired");
+  for (const statusCode of [400, 401, 403, 429, 500, undefined]) {
+    assert.equal(pushFailure({ statusCode }), "failed");
+  }
+  assert.equal(pushFailure(new Error("network timeout")), "failed");
 });
 
 test("neutral notifications never include private task titles", () => {

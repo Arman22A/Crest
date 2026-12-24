@@ -19,7 +19,12 @@ export function dueNow(current: string, target: string) {
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(target)) return false;
   const currentMinutes = toMinutes(current);
   const targetMinutes = toMinutes(target);
-  return currentMinutes >= targetMinutes && currentMinutes < targetMinutes + 2;
+  return currentMinutes >= targetMinutes && currentMinutes < targetMinutes + 10;
+}
+
+export function pushFailure(error: unknown) {
+  const status = plainObject(error)?.statusCode;
+  return status === 404 || status === 410 ? "expired" : "failed";
 }
 
 export function reminderPayload(

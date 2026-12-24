@@ -9,7 +9,7 @@ import {
   validatePushSubscription,
   validateTimezone
 } from "../_shared/validation.ts";
-import { dueNow, localClock, reminderPayload } from "../_shared/reminders.ts";
+import { dueNow, localClock, pushFailure, reminderPayload } from "../_shared/reminders.ts";
 
 export default {
   async fetch(request: Request) {
@@ -63,17 +63,18 @@ async function dispatchReminders(supabase: any) {
         await sendPush(supabase, pushSubscription, payload);
         summary.sent += 1;
       } catch (pushError) {
-        const status = Number((pushError as { statusCode?: number })?.statusCode) || 0;
-        if (status === 404 || status === 410) {
-          await supabase.from("push_subscriptions").delete().eq("id", subscription.id);
-          summary.removed += 1;
+        if (pushFailure(pushError) === "expired") {
+          const { data: removed, error: removalError } = await supabase.from("push_subscriptions").delete()
+            .eq("id", subscription.id).eq("subscription", JSON.stringify(subscription.subscription)).select("id").maybeSingle();
+          if (removalError) throw new Error("expired subscription cleanup failed");
+          if (removed) summary.removed += 1;
         } else {
           await releaseReminderSlot(supabase, subscription.id, sentColumn, local.date, previousSentOn);
           summary.failed += 1;
         }
       }
     } catch {
-      summary.skipped += 1;
+      summary.failed += 1;
     }
   }
   return summary;
@@ -98,18 +99,19 @@ async function releaseReminderSlot(
   claimedDate: string,
   previousSentOn: string | null
 ) {
-  await supabase
+  const { error } = await supabase
     .from("push_subscriptions")
     .update({ [column]: previousSentOn, updated_at: new Date().toISOString() })
     .eq("id", id)
     .eq(column, claimedDate);
+  if (error) throw new Error("slot release failed");
 }
 
 async function sendPush(supabaseAdmin: any, subscription: Record<string, unknown>, payload: Record<string, unknown>) {
   const secrets = await serverSecrets(supabaseAdmin, ["vapid_public_key", "vapid_private_key"]);
   const subject = Deno.env.get("VAPID_SUBJECT") || "mailto:arman22a@users.noreply.github.com";
   webpush.setVapidDetails(subject, secrets.vapid_public_key, secrets.vapid_private_key);
-  await webpush.sendNotification(subscription as any, JSON.stringify(payload), { TTL: 300 });
+  await webpush.sendNotification(subscription as any, JSON.stringify(payload), { TTL: 300, timeout: 5000 });
 }
 
 async function verifyCronSecret(supabaseAdmin: any, candidate: string) {

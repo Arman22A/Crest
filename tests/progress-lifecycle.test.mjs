@@ -47,7 +47,8 @@ function harness(disk, rpc, { preview = false } = {}) {
     progressSync: globalThis.CrestProgressSync, organizer: globalThis.CrestOrganizer, structuredClone, calendarBlue: "#286fb4",
     today: new Date(date + "T12:00:00Z"), selectedKey: date, organizerPage: "calendar", organizerSearch: { open: false },
     preferenceNotice: null, activeModal: null,
-    isCloudBusy: false, isApplyingCloud: false, cloudSaveTimer: null, cloudPullTimer: null, notesCloudSaveTimer: null,
+    isCloudBusy: false, isApplyingCloud: false, cloudSaveTimer: null, cloudPullTimer: null,
+    appearance: { theme: (value) => value === "knight" ? "dark" : value || "light" },
     plannedDays: [{ key: date, tasks: [task("starter")], focus: "starter", date: new Date(date + "T12:00:00Z") }],
     localStorage: { setItem: (key, value) => disk.set(key, value), getItem: (key) => disk.get(key) ?? null,
       removeItem: key => disk.delete(key) },
@@ -55,7 +56,7 @@ function harness(disk, rpc, { preview = false } = {}) {
     getSyncSettings: () => ({ userId: "test" }), cloudRequest: rpc, buildReminderDays: () => ({}),
     setSyncBusy: (value) => { busy = value; }, setSyncStatus: (value) => { status = value; },
     setTimeout: () => 1, setInterval: () => 1, clearTimeout: noop, clearInterval: noop,
-    captureActiveNotesDraft: noop, isNotesInputActive: () => false, currentDayDate: () => new Date(date + "T12:00:00Z"),
+    currentDayDate: () => new Date(date + "T12:00:00Z"),
     defaultCalendars: () => ["tasks", "habits", "sport"].map((id) => ({ id, name: id, icon: "calendar", color: "#286fb4", system: true })),
     calendarIconNames: () => ["calendar"], calendars: () => state.calendars,
     calendarById: (id) => state.calendars.find((item) => item.id === id) || state.calendars[0],
@@ -71,9 +72,9 @@ function harness(disk, rpc, { preview = false } = {}) {
       "renderReminderSettings", "applyTheme", "applyAccent"].map((key) => [key, noop]))
   };
   const api = vm.runInNewContext([
-    slice("calendarStore", "effectiveDay"), slice("cloneTasks", "taskTypes"),
+    slice("calendarStore", "dayForDate"), slice("cloneTasks", "taskTypes"),
     slice("isDateKey", "validTime"),
-    slice("organizerBackupPayload", "openOrganizerBackups"),
+    source.slice(source.indexOf("  function organizerBackupPayload("), source.indexOf("  async function restoreOrganizerBackup(")),
     source.slice(source.indexOf("  async function restoreOrganizerBackup("), source.indexOf("  function exportOrganizerCsv(")),
     source.slice(asyncStart, source.indexOf("  async function cloudRequest(")),
     slice("readStoredState", "formatDate"),
@@ -101,7 +102,7 @@ function v1() {
   return {
     localUpdatedAt: checkpoint, profileName: "Synthetic profile", profilePhoto: "data:image/png;base64,AAAA",
     dayPlans: { [date]: { tasks: [task("work"), task("habit", { type: "habit", habitId: "habit-1" })], focus: "legacy" } },
-    [date]: { tasks: { work: true, habit: true }, energy: 7, notes: "legacy notes" },
+    [date]: { tasks: { work: true, habit: true }, energy: 0, notes: "legacy notes" },
     calendars: [{ id: "english", name: "Synthetic English", icon: "calendar" }],
     habitsV2: { "habit-1": { id: "habit-1", name: "Synthetic habit", versions: [
       { from: date, days: [], every: 1, amount: 1, frequency: "daily", unit: "fact", mode: "manual" }
@@ -184,7 +185,8 @@ test("V1 migration, JSON export, restore and re-migration preserve historical da
   assert.equal(payload.calendarData.habits.dayPlans[date].tasks[0].habitId, "habit-1");
   assert.equal(payload.calendarData.habits.entries[date].tasks.habit, true);
   assert.equal(payload.calendarData.tasks.entries[date].notes, "legacy notes");
-  assert.equal(payload.calendarData.tasks.entries[date].energy, 7);
+  assert.equal(payload.calendarData.tasks.entries[date].energy, 0);
+  assert.equal(Object.hasOwn(payload.calendarData.habits.entries[date], "energy"), false);
   assert.equal(payload.profilePhoto, legacy.profilePhoto);
   assert.ok(payload.calendars.some(({ id }) => id === "english"));
   for (const key of ["habitsV2", "habitMarksV2", "restV2", "contentStudio"]) assert.deepEqual(payload[key], legacy[key]);

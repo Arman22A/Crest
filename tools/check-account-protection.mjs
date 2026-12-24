@@ -301,7 +301,9 @@ for (const [engine, driver] of [["chromium", chromium], ["webkit", webkit]]) {
       assert.ok(await p.evaluate(key => localStorage.getItem(key + ":backups-v2"), key));
       failure = null;
       p.once("dialog", dialog => dialog.accept());
+      const reload = p.waitForEvent("framenavigated", { predicate: frame => frame === p.mainFrame() });
       await q("#deleteDeviceDataButton").click();
+      await reload;
       await closed();
       await p.waitForFunction(key => localStorage.getItem(key + ":backups-v2") === null, key);
       assert.equal(await p.evaluate(() => localStorage.getItem("crest-user-other:backups-v2")), "retained");

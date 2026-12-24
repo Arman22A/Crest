@@ -2,7 +2,7 @@ import { createSupabaseContext } from "npm:@supabase/server@1.4.1";
 import webpush from "npm:web-push@3.6.7";
 import { corsHeaders, jsonResponse, methodNotAllowed, preflight, publicError } from "../_shared/http.ts";
 import { serverSecrets } from "../_shared/server-secrets.ts";
-import { testPushCopy } from "../_shared/reminders.ts";
+import { pushFailure, testPushCopy } from "../_shared/reminders.ts";
 import {
   HttpError,
   readJsonRequest,
@@ -200,12 +200,23 @@ async function testNotification(supabase: any, supabaseAdmin: any, endpoint: str
   if (error) throw databaseError();
   if (!data) throw new HttpError(404, "NOT_FOUND", "Subscription not found");
 
-  await sendPush(supabaseAdmin, data.subscription, {
-    ...testPushCopy(data.notification_locale),
-    tag: "crest-test",
-    incompleteCount: 0,
-    url: appUrl()
-  });
+  try {
+    await sendPush(supabaseAdmin, data.subscription, {
+      ...testPushCopy(data.notification_locale),
+      tag: "crest-test",
+      incompleteCount: 0,
+      url: appUrl()
+    });
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    if (pushFailure(error) !== "expired") {
+      throw new HttpError(502, "PUSH_DELIVERY_FAILED", "Push service did not accept the notification");
+    }
+    const { error: cleanupError } = await supabase.from("push_subscriptions").delete()
+      .eq("endpoint", endpoint).eq("subscription", JSON.stringify(data.subscription));
+    if (cleanupError) throw databaseError();
+    throw new HttpError(410, "PUSH_SUBSCRIPTION_EXPIRED", "Push subscription has expired");
+  }
   return jsonResponse({ ok: true }, 200, headers);
 }
 
@@ -229,7 +240,7 @@ async function sendPush(
   const secrets = await serverSecrets(supabaseAdmin, ["vapid_public_key", "vapid_private_key"]);
   const subject = Deno.env.get("VAPID_SUBJECT") || "mailto:arman22a@users.noreply.github.com";
   webpush.setVapidDetails(subject, secrets.vapid_public_key, secrets.vapid_private_key);
-  await webpush.sendNotification(subscription as any, JSON.stringify(payload), { TTL: 300 });
+  await webpush.sendNotification(subscription as any, JSON.stringify(payload), { TTL: 300, timeout: 5000 });
 }
 
 function appUrl() {

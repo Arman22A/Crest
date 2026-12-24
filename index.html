@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" id="themeColor" content="#f7f8f3">
     <meta name="referrer" content="no-referrer">
-    <script src="messages.js?v=4"></script>
+    <script src="messages.js?v=5"></script>
     <script src="account-protection.js?v=1"></script>
     <script src="i18n.js?v=1"></script>
     <script src="appearance-init.js?v=2"></script>
@@ -16,7 +16,7 @@
     <link rel="icon" href="crest-star.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="apple-touch-icon.png?v=2">
     <link rel="manifest" href="manifest.webmanifest?v=2">
-    <link rel="stylesheet" href="styles.css?v=2.0-dev.29">
+    <link rel="stylesheet" href="styles.css?v=2.0-dev.32">
   </head>
   <body>
     <div class="auth-screen" id="authScreen" aria-live="polite">
@@ -91,7 +91,6 @@
         <button class="icon-button" id="openOrganizerSearch" type="button" aria-label="Поиск" title="Поиск" data-i18n-title="ui.search" data-i18n-aria-label="ui.search"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4 4"/></svg></button>
         <div id="headerStreak"></div>
         <button class="icon-button profile-button" id="profileButton" type="button" aria-label="Настройки" title="Настройки" data-i18n-title="ui.settings" data-i18n-aria-label="ui.settings">
-          <img id="profileButtonPhoto" alt="" hidden>
           <svg aria-hidden="true" viewBox="0 0 24 24">
             <path d="M10 3h4l.6 2.4 2 .9 2.3-.9 2 3.5-1.8 1.5v3.2l1.8 1.5-2 3.5-2.3-.9-2 .9L14 21h-4l-.6-2.4-2-.9-2.3.9-2-3.5 1.8-1.5v-3.2L3.1 8.9l2-3.5 2.3.9 2-.9Z"></path>
             <circle cx="12" cy="12" r="3"></circle>
@@ -214,252 +213,100 @@
       <button type="button" data-task-action="delete"><img src="assets/figma/task-delete.svg" alt=""><span data-i18n="ui.delete">Удалить</span></button>
     </div>
 
-    <div class="profile-modal" id="profileModal" aria-hidden="true">
-      <button class="modal-backdrop" id="profileBackdrop" type="button" aria-label="Закрыть окно профиля" data-i18n-aria-label="ui.close_profile_window"></button>
-      <section class="profile-panel" role="dialog" aria-modal="true" aria-labelledby="profileTitle">
-        <div class="profile-header">
-          <button class="avatar" id="avatarButton" type="button" aria-label="Выбрать фото профиля" title="Выбрать фото" data-i18n-title="ui.choose_photo" data-i18n-aria-label="ui.choose_profile_photo">
-            <img id="profilePhoto" alt="">
-            <span id="avatarFallback">A</span>
-          </button>
-          <input class="visually-hidden" id="photoInput" type="file" accept="image/*">
+    <div id="settingsFields" hidden>
+      <input id="photoInput" type="file" accept="image/*">
+      <div class="photo-actions" id="accountPhotoSettings">
+        <button class="text-button" id="changePhotoButton" type="button" data-i18n="ui.change_photo">Изменить фото</button>
+        <button class="text-button" id="fitPhotoButton" type="button" data-i18n="ui.fit_photo">Подогнать фото</button>
+      </div>
+      <section id="reminderPreferences">
+        <label class="settings-row" for="reminderToggle">
+          <span class="settings-row-copy"><strong data-i18n="ui.notifications_on_this_device">Уведомления на этом устройстве</strong><small id="reminderPermission"></small></span>
+          <input class="settings-switch" id="reminderToggle" type="checkbox" role="switch" aria-describedby="reminderPermission">
+        </label>
+        <div class="settings-form reminder-grid">
+          <label for="morningTimeInput">
+            <span data-i18n="ui.first_reminder">Первое напоминание</span>
+            <input id="morningTimeInput" type="time" value="10:00">
+          </label>
+          <label for="eveningTimeInput">
+            <span data-i18n="ui.second_reminder">Второе напоминание</span>
+            <input id="eveningTimeInput" type="time" value="16:00">
+          </label>
+        </div>
+        <div class="reminder-meta">
+          <span data-i18n="ui.time_zone">Часовой пояс</span>
+          <strong id="reminderTimezone">Europe/Moscow</strong>
+        </div>
+        <label class="settings-form reminder-privacy" for="notificationPrivacyInput">
+          <span data-i18n="ui.lock_screen_text">Текст на экране блокировки</span>
+          <select id="notificationPrivacyInput">
+            <option value="neutral" data-i18n="ui.hide_task_names">Без названий задач</option>
+            <option value="detailed" data-i18n="ui.show_task_names">Показывать названия</option>
+          </select>
+        </label>
+        <div class="reminder-actions">
+          <button class="secondary-button" id="refreshTimezoneButton" type="button" data-i18n="ui.use_device_time_zone">По времени устройства</button>
+          <button class="secondary-button" id="testNotificationButton" type="button" data-i18n="ui.test_notification">Проверить уведомление</button>
+        </div>
+        <p class="reminder-status" id="reminderStatus" role="status" data-i18n="ui.enable_reminders_once_on_each_device">Включи напоминания один раз на каждом устройстве.</p>
+      </section>
+      <section class="settings-managed-panel" id="calendarPreferences" aria-labelledby="calendarSettingsTitle">
+        <div class="section-title-row">
           <div>
-            <p class="eyebrow" data-i18n="ui.profile">Профиль</p>
-            <h2 id="profileTitle" data-i18n="ui.arman">Арман</h2>
-            <div class="photo-actions" id="accountPhotoSettings">
-              <button class="text-button" id="changePhotoButton" type="button" data-i18n="ui.change_photo">Изменить фото</button>
-              <button class="text-button" id="fitPhotoButton" type="button" data-i18n="ui.fit_photo">Подогнать фото</button>
-            </div>
+            <p class="eyebrow" data-i18n="ui.organization">Организация</p>
+            <h3 id="calendarSettingsTitle" data-i18n="ui.calendars">Календари</h3>
           </div>
-          <button class="icon-button close-button" id="closeProfile" type="button" aria-label="Закрыть профиль" title="Закрыть" data-i18n-title="ui.close" data-i18n-aria-label="ui.close_profile">×</button>
+          <button class="secondary-button compact-button" id="settingsAddCalendarButton" type="button" data-i18n="ui.add">Добавить</button>
         </div>
-
-        <div class="profile-tabs" role="tablist" aria-label="Разделы профиля" data-i18n-aria-label="ui.profile_sections">
-          <button class="profile-tab is-active" type="button" role="tab" data-profile-tab="overview" aria-selected="true" data-i18n="ui.overview">Обзор</button>
-          <button class="profile-tab" type="button" role="tab" data-profile-tab="goals" aria-selected="false" data-i18n="ui.goals">Цели</button>
-          <button class="profile-tab" type="button" role="tab" data-profile-tab="reminders" aria-selected="false" data-i18n="ui.reminders">Напоминания</button>
-          <button class="profile-tab" type="button" role="tab" data-profile-tab="settings" aria-selected="false" data-i18n="ui.settings">Настройки</button>
-        </div>
-
-        <div class="profile-content">
-          <div class="profile-page is-active" data-profile-page="overview">
-            <section class="profile-section results-section" aria-label="Мои результаты" data-i18n-aria-label="ui.my_results">
-              <div class="section-title-row">
-                <div>
-                  <p class="eyebrow" data-i18n="ui.last_days">Последние 30 дней</p>
-                  <h3 data-i18n="ui.results_605">Результаты</h3>
-                </div>
-              </div>
-              <div class="progress-strip">
-                <div class="progress-item">
-                  <span data-i18n="ui.habits">Привычки</span>
-                  <strong id="habitScore">0%</strong>
-                </div>
-                <div class="progress-item">
-                  <span data-i18n="ui.tasks">Дела</span>
-                  <strong id="workScore">0%</strong>
-                </div>
-                <div class="progress-item">
-                  <span data-i18n="ui.sport">Спорт</span>
-                  <strong id="sportScore">0/0</strong>
-                </div>
-                <div class="progress-item">
-                  <span data-i18n="ui.streak_578">Серия</span>
-                  <strong id="streakScore" data-i18n="ui.days_579">0 дней</strong>
-                </div>
-              </div>
-            </section>
-
-            <section class="profile-section profile-calendar-summary" aria-labelledby="profileCalendarTitle">
-              <div class="section-title-row">
-                <div>
-                  <p class="eyebrow" data-i18n="ui.workspaces">Пространства</p>
-                  <h3 id="profileCalendarTitle" data-i18n="ui.my_calendars">Мои календари</h3>
-                </div>
-              </div>
-              <div class="profile-calendar-list" id="profileCalendarSummary"></div>
-            </section>
-          </div>
-
-          <div class="profile-page" data-profile-page="goals" hidden>
-            <section class="profile-section" aria-label="Мои цели" data-i18n-aria-label="ui.my_goals">
-              <div class="section-title-row">
-                <div>
-                  <p class="eyebrow" data-i18n="ui.area">Направление</p>
-                  <h3 data-i18n="ui.my_goals">Мои цели</h3>
-                </div>
-              </div>
-              <div class="goal-band editable-goals" id="goalBand"></div>
-              <div class="goal-add-row">
-                <input id="newGoalKicker" type="text" autocomplete="off" placeholder="Категория" data-i18n-placeholder="ui.category">
-                <input id="newGoalTitle" type="text" autocomplete="off" placeholder="Новая цель" data-i18n-placeholder="ui.new_goal">
-                <button class="secondary-button" id="addGoalButton" type="button" data-i18n="ui.add">Добавить</button>
-              </div>
-            </section>
-          </div>
-
-          <div class="profile-page" data-profile-page="reminders" hidden>
-            <section id="reminderPreferences">
-              <label class="settings-row" for="reminderToggle">
-                <span class="settings-row-copy"><strong data-i18n="ui.notifications_on_this_device">Уведомления на этом устройстве</strong><small id="reminderPermission"></small></span>
-                <input class="settings-switch" id="reminderToggle" type="checkbox" role="switch" aria-describedby="reminderPermission">
-              </label>
-              <div class="settings-form reminder-grid">
-                <label for="morningTimeInput">
-                  <span data-i18n="ui.first_reminder">Первое напоминание</span>
-                  <input id="morningTimeInput" type="time" value="10:00">
-                </label>
-                <label for="eveningTimeInput">
-                  <span data-i18n="ui.second_reminder">Второе напоминание</span>
-                  <input id="eveningTimeInput" type="time" value="16:00">
-                </label>
-              </div>
-              <div class="reminder-meta">
-                <span data-i18n="ui.time_zone">Часовой пояс</span>
-                <strong id="reminderTimezone">Europe/Moscow</strong>
-              </div>
-              <label class="settings-form reminder-privacy" for="notificationPrivacyInput">
-                <span data-i18n="ui.lock_screen_text">Текст на экране блокировки</span>
-                <select id="notificationPrivacyInput">
-                  <option value="neutral" data-i18n="ui.hide_task_names">Без названий задач</option>
-                  <option value="detailed" data-i18n="ui.show_task_names">Показывать названия</option>
-                </select>
-              </label>
-              <div class="reminder-actions">
-                <button class="secondary-button" id="refreshTimezoneButton" type="button" data-i18n="ui.use_device_time_zone">По времени устройства</button>
-                <button class="secondary-button" id="testNotificationButton" type="button" data-i18n="ui.test_notification">Проверить уведомление</button>
-              </div>
-              <p class="reminder-status" id="reminderStatus" role="status" data-i18n="ui.enable_reminders_once_on_each_device">Включи напоминания один раз на каждом устройстве.</p>
-            </section>
-          </div>
-
-          <div class="profile-page" data-profile-page="settings" hidden>
-            <section class="profile-section">
-              <h3 data-i18n="ui.security_and_data">Безопасность и данные</h3>
-              <div class="organizer-form">
-                <label class="inline-choice"><input type="checkbox" id="hapticToggle"><span data-i18n="ui.haptics_449">Тактильная отдача</span></label>
-                <div class="organizer-form-actions">
-                  <button class="secondary-button" id="registerPasskey" type="button" hidden data-i18n="ui.add_passkey_616">Добавить ключ доступа</button>
-                  <button class="secondary-button" id="signOutOthers" type="button" hidden data-i18n="ui.sign_out_on_other_devices">Выйти на других устройствах</button>
-                  <button class="secondary-button" id="showOrganizerDevices" type="button" hidden data-i18n="ui.devices">Устройства</button>
-                  <button class="secondary-button" id="showOrganizerAgents" type="button" hidden data-i18n="ui.integrations">Интеграции</button>
-                  <button class="secondary-button" id="showOrganizerBackups" type="button" data-i18n="ui.backups_618">Резервные копии</button>
-                  <button class="secondary-button" id="exportOrganizerCsv" type="button" data-i18n="ui.export_csv">Экспорт CSV</button>
-                  <button class="secondary-button" id="printOrganizerAnalytics" type="button" data-i18n="ui.print_analytics">Печать аналитики</button>
-                </div>
-                <p id="organizerSettingsStatus" role="status" hidden></p>
-                <label><span data-i18n="ui.auto_lock_621">Автоблокировка</span><select id="screenLockSetting">
-                  <option value="0" data-i18n="ui.off">Выключена</option><option value="-1" data-i18n="ui.every_time_crest_opens">При каждом открытии</option>
-                  <option value="1" data-i18n="ui.after_minute">Через 1 минуту</option><option value="5" data-i18n="ui.after_minutes">Через 5 минут</option>
-                  <option value="15" data-i18n="ui.after_minutes_411">Через 15 минут</option><option value="30" data-i18n="ui.after_minutes_412">Через 30 минут</option>
-                </select></label>
-              </div>
-            </section>
-            <section class="profile-section theme-section" aria-labelledby="themeTitle">
-              <div class="section-title-row">
-                <div>
-                  <p class="eyebrow" data-i18n="ui.appearance_622">Внешний вид</p>
-                  <h3 id="themeTitle" data-i18n="ui.theme_447">Тема</h3>
-                </div>
-              </div>
-              <div class="theme-switcher" role="group" aria-label="Тема оформления" data-i18n-aria-label="ui.appearance_theme">
-                <button class="theme-option is-active" type="button" data-theme-choice="light" aria-pressed="true">
-                  <span class="theme-swatch light-swatch" aria-hidden="true"></span>
-                  <strong data-i18n="ui.light">Светлая</strong>
-                </button>
-                <button class="theme-option" type="button" data-theme-choice="dark" aria-pressed="false">
-                  <span class="theme-swatch dark-swatch" aria-hidden="true"></span>
-                  <strong data-i18n="ui.dark">Тёмная</strong>
-                </button>
-                <button class="theme-option" type="button" data-theme-choice="system" aria-pressed="false">
-                  <span class="theme-swatch system-swatch" aria-hidden="true"></span>
-                  <strong data-i18n="ui.system">Системная</strong>
-                </button>
-              </div>
-              <div class="accent-options" role="group" aria-label="Акцентный цвет" data-i18n-aria-label="ui.accent_color">
-                <button type="button" data-accent-choice="blue" aria-label="Синий" title="Синий" aria-pressed="true" data-i18n-title="ui.blue" data-i18n-aria-label="ui.blue"></button>
-                <button type="button" data-accent-choice="gold" aria-label="Золотой" title="Золотой" aria-pressed="false" data-i18n-title="ui.gold" data-i18n-aria-label="ui.gold"></button>
-                <button type="button" data-accent-choice="pink" aria-label="Розовый" title="Розовый" aria-pressed="false" data-i18n-title="ui.pink" data-i18n-aria-label="ui.pink"></button>
-                <button type="button" data-accent-choice="sky" aria-label="Голубой" title="Голубой" aria-pressed="false" data-i18n-title="ui.sky_blue" data-i18n-aria-label="ui.sky_blue"></button>
-                <button type="button" data-accent-choice="red" aria-label="Красный" title="Красный" aria-pressed="false" data-i18n-title="ui.red" data-i18n-aria-label="ui.red"></button>
-                <button type="button" data-accent-choice="green" aria-label="Зелёный" title="Зелёный" aria-pressed="false" data-i18n-title="ui.green" data-i18n-aria-label="ui.green"></button>
-              </div>
-            </section>
-
-            <section class="settings-managed-panel" id="calendarPreferences" aria-labelledby="calendarSettingsTitle">
-              <div class="section-title-row">
-                <div>
-                  <p class="eyebrow" data-i18n="ui.organization">Организация</p>
-                  <h3 id="calendarSettingsTitle" data-i18n="ui.calendars">Календари</h3>
-                </div>
-                <button class="secondary-button compact-button" id="settingsAddCalendarButton" type="button" data-i18n="ui.add">Добавить</button>
-              </div>
-              <div class="calendar-settings-list" id="calendarSettingsList"></div>
-            </section>
-
-            <section class="settings-managed-panel" id="typePreferences" aria-labelledby="taskTypesTitle">
-              <div class="section-title-row">
-                <div>
-                  <p class="eyebrow" data-i18n="ui.classification">Классификация</p>
-                  <h3 id="taskTypesTitle" data-i18n="ui.entry_categories">Типы записей</h3>
-                </div>
-              </div>
-              <div class="task-type-settings-list" id="taskTypeSettingsList"></div>
-            </section>
-
-            <section id="accountPreferences" aria-labelledby="accountTitle">
-              <div class="section-title-row">
-                <div>
-                  <p class="eyebrow" data-i18n="ui.account">Аккаунт</p>
-                  <h3 id="accountTitle" data-i18n="ui.sync">Синхронизация</h3>
-                </div>
-                <span class="sync-badge" data-i18n="ui.automatic">Автоматически</span>
-              </div>
-              <div class="account-fields">
-                <label for="profileNameInput">
-                  <span data-i18n="ui.display_name">Имя пользователя</span>
-                  <input id="profileNameInput" type="text" autocomplete="name" maxlength="40">
-                </label>
-                <div class="account-email">
-                  <span>Email</span>
-                  <strong id="accountEmail">-</strong>
-                </div>
-              </div>
-              <div class="account-actions">
-                <button class="primary-button" id="saveProfileName" type="button" data-i18n="ui.save_name">Сохранить имя</button>
-                <button class="secondary-button" id="syncNowButton" type="button" data-i18n="ui.sync_630">Синхронизировать</button>
-                <button class="text-button logout-button" id="logoutButton" type="button" data-i18n="ui.sign_out_631">Выйти</button>
-                <button class="text-button logout-button delete-device-data-button" id="deleteDeviceDataButton" type="button" data-i18n="ui.sign_out_and_remove_data_from_this">Выйти и удалить данные с этого устройства</button>
-              </div>
-              <p class="sync-status" id="syncStatus" data-i18n="ui.checking_your_account_connection">Проверяем подключение к аккаунту...</p>
-            </section>
+        <div class="calendar-settings-list" id="calendarSettingsList"></div>
+      </section>
+      <section class="settings-managed-panel" id="typePreferences" aria-labelledby="taskTypesTitle">
+        <div class="section-title-row">
+          <div>
+            <p class="eyebrow" data-i18n="ui.classification">Классификация</p>
+            <h3 id="taskTypesTitle" data-i18n="ui.entry_categories">Типы записей</h3>
           </div>
         </div>
+        <div class="task-type-settings-list" id="taskTypeSettingsList"></div>
+      </section>
+      <section id="accountPreferences" aria-labelledby="accountTitle">
+        <div class="section-title-row">
+          <div>
+            <p class="eyebrow" data-i18n="ui.account">Аккаунт</p>
+            <h3 id="accountTitle" data-i18n="ui.sync">Синхронизация</h3>
+          </div>
+          <span class="sync-badge" data-i18n="ui.automatic">Автоматически</span>
+        </div>
+        <div class="account-fields">
+          <label for="profileNameInput">
+            <span data-i18n="ui.display_name">Имя пользователя</span>
+            <input id="profileNameInput" type="text" autocomplete="name" maxlength="40">
+          </label>
+          <div class="account-email">
+            <span>Email</span>
+            <strong id="accountEmail">-</strong>
+          </div>
+        </div>
+        <div class="account-actions">
+          <button class="primary-button" id="saveProfileName" type="button" data-i18n="ui.save_name">Сохранить имя</button>
+          <button class="secondary-button" id="syncNowButton" type="button" data-i18n="ui.sync_630">Синхронизировать</button>
+          <button class="text-button logout-button" id="logoutButton" type="button" data-i18n="ui.sign_out_631">Выйти</button>
+          <button class="text-button logout-button delete-device-data-button" id="deleteDeviceDataButton" type="button" data-i18n="ui.sign_out_and_remove_data_from_this">Выйти и удалить данные с этого устройства</button>
+        </div>
+        <p class="sync-status" id="syncStatus" data-i18n="ui.checking_your_account_connection">Проверяем подключение к аккаунту...</p>
       </section>
     </div>
 
-    <div class="day-modal" id="dayModal" aria-hidden="true">
-      <button class="modal-backdrop" id="modalBackdrop" type="button" aria-label="Закрыть окно" data-i18n-aria-label="ui.close_window"></button>
+    <div class="day-schedule" id="dayModal">
       <section class="day-panel" aria-labelledby="selectedDate">
         <div class="day-header">
           <div class="selected-day-date" id="selectedDayDateLabel">
-            <strong id="selectedDayNumber">4</strong>
-            <div>
-              <p class="eyebrow" id="selectedCalendarName" data-i18n="ui.tasks">Дела</p>
-              <h2 id="selectedDate" data-i18n="ui.july_635">июля 2026</h2>
-              <span id="selectedWeekday" data-i18n="ui.saturday">Суббота</span>
-            </div>
+            <h2 id="selectedDate"></h2>
           </div>
           <div class="day-actions">
-            <button class="secondary-button compact-button" id="editDayButton" type="button" hidden data-i18n="ui.edit">Изменить</button>
-            <span class="load-pill not-started" id="loadPill" data-i18n="ui.not_started">Не начато</span>
-            <button class="icon-button close-button" id="closeDay" type="button" aria-label="Закрыть день" title="Закрыть" data-i18n-title="ui.close" data-i18n-aria-label="ui.close_day">×</button>
+            <button class="add-task-button" id="addTaskButton" type="button" aria-label="Добавить задачу" title="Добавить задачу" data-i18n-title="ui.add_task" data-i18n-aria-label="ui.add_task"><span aria-hidden="true">+</span><span class="add-task-label" data-i18n="ui.add_task">Добавить задачу</span></button>
           </div>
-        </div>
-
-        <div class="focus-line" hidden>
-          <span data-i18n="ui.focus">Фокус</span>
-          <strong id="dayFocus" data-i18n="ui.system_launch">Запуск системы</strong>
         </div>
 
         <div class="task-list" id="taskList"></div>
@@ -468,17 +315,7 @@
           <div class="rest-banner-copy"><h3 id="restHeading" data-i18n="ui.enjoy_your_rest">Приятного отдыха!</h3><span id="restDayIndex"></span></div>
           <button class="text-button" id="manageRestButton" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7h8m6 0h4M3 17h4m6 0h8"/><circle cx="14" cy="7" r="3"/><circle cx="10" cy="17" r="3"/></svg><span data-i18n="ui.manage_rest">Управление отдыхом</span></button>
         </section>
-        <button class="add-task-button" id="addTaskButton" type="button" aria-label="Добавить задачу" title="Добавить задачу" data-i18n-title="ui.add_task" data-i18n-aria-label="ui.add_task"><span aria-hidden="true">+</span><span class="add-task-label" data-i18n="ui.add_task">Добавить задачу</span></button>
 
-        <details class="schedule-details" hidden>
-          <summary data-i18n="ui.daily_note_and_energy">Заметка дня и энергия</summary>
-          <div class="notes-area">
-          <label for="energyRange"><span data-i18n="ui.energy">Энергия:</span> <strong id="energyValue">5</strong>/10</label>
-          <input id="energyRange" type="range" min="1" max="10" value="5">
-          <label for="dayNotes" data-i18n="ui.notes">Заметки</label>
-          <textarea id="dayNotes" rows="5" autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true" placeholder="Что получилось, что мешало, что перенести?" data-i18n-placeholder="ui.what_went_well_what_got_in_the"></textarea>
-          </div>
-        </details>
       </section>
     </div>
 
@@ -593,10 +430,10 @@
 
     <script src="vendor/supabase-2.110.3.js?v=30"></script>
     <script src="supabase/functions/_shared/organizer.js?v=2.0-dev.22"></script>
-    <script src="supabase/functions/_shared/progress-validation.browser.js?v=2"></script>
+    <script src="supabase/functions/_shared/progress-validation.browser.js?v=3"></script>
     <script src="backup-storage.js?v=1"></script>
-    <script src="settings.js?v=2.0-dev.29"></script>
+    <script src="settings.js?v=2.0-dev.32"></script>
     <script src="progress-sync.js?v=7"></script>
-    <script src="script.js?v=2.0-dev.31"></script>
+    <script src="script.js?v=2.0-dev.32"></script>
   </body>
 </html>

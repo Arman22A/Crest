@@ -125,8 +125,11 @@ async function ui(browser,width,shot) {
     await action("go:security"); await action("go:home"); await action("go:appearance");
     for (const theme of ["light","dark"]) {
       await action("theme:"+theme);
+      await p.locator("#settingsSpace").evaluate(node => Promise.allSettled(node.getAnimations().map(animation => animation.finished)));
       for (const accent of accents) {
         await action("accent:"+accent);
+        await p.locator("#settingsSpace").evaluate(node =>
+          Promise.allSettled(node.getAnimations({ subtree: true }).map(animation => animation.finished)));
         const ratios=await p.evaluate(contrast);
         assert.ok(ratios.slice(0,2).every(x=>x>=3) && ratios[2]>=4.5, [theme,accent,...ratios].join(" "));
         console.log("contrast",width,theme,accent,ratios.map(x=>x.toFixed(2)).join(" / "));

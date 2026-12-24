@@ -20,7 +20,7 @@ separately. Browser verification confirmed zero requests to production Supabase.
 | 13. Integrations | Server-enforced API and MCP switches, per-credential transports and scope changes, approval, and activity history. Isolated HTTP and database tests cover transport denial and approval; compatibility with real external MCP clients remains. |
 | 14. Adaptation | 210 browser checks across 360, 390, 768, 1024, and 1440 px in both color schemes, plus system theme and all six accents. Real iPhone and tablet checks remain. |
 | 15. Motion | Major transitions and reduced motion are implemented. Timing and tactile checks on devices remain. |
-| 16. Removal | Content studio UI and editing code removed. Existing content, goals, notes, energy, and calendar stores remain part of the backup format. Some inaccessible legacy settings markup and helper code remain. |
+| 16. Removal | Content studio, obsolete profile modal, day notes/energy UI and the knight theme removed. Current preferences are mounted in Settings. Historical content, goals, notes, energy, and calendar records remain readable. |
 | 17. Architecture | GitHub Pages frontend and existing Supabase infrastructure. DB and Edge checks run on an isolated GitHub runner. Production rollback rehearsal remains. |
 | 18. Release | Awaiting the remaining acceptance checks. Keep deployment coordinated with backend support for the new fields. |
 

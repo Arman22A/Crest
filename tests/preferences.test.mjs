@@ -25,7 +25,9 @@ test("first paint uses the safe theme and accent from the correct existing names
   assert.deepEqual(boot('{"theme":"dark","accent":"red"}', { preview: true }), {
     dataset: { theme: "dark", accent: "red" }, reads: ["crest-2-preview"]
   });
-  assert.deepEqual(boot('{"theme":"knight"}').reads, ["crest-active-user-v1", "crest-user-test-user"]);
+  assert.deepEqual(boot('{"theme":"knight"}'), {
+    dataset: { theme: "dark", accent: "blue" }, reads: ["crest-active-user-v1", "crest-user-test-user"]
+  });
   for (const data of ["broken", '{"theme":"<script>","accent":"__proto__"}', null]) {
     assert.deepEqual(boot(data, { dark: true }).dataset, { theme: "light", accent: "blue" });
   }

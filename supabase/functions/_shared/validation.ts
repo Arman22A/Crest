@@ -469,7 +469,7 @@ function validateEntry(value: unknown, field: string) {
     expectString(taskId, "task mark id", 256);
     if (typeof completed !== "boolean") throw invalid("task mark must be boolean");
   }
-  expectInteger(entry.energy, "energy", 0, 10);
+  optionalInteger(entry.energy, "energy", 0, 10);
   optionalString(entry.notes, "notes", LIMITS.notes);
   optionalTimestamp(entry.updatedAt, "entry updatedAt");
 }

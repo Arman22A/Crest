@@ -189,7 +189,7 @@
         row(t("ui.sign_out"), { icon: "exit", action: "logout", trailing: "", danger: true, disabled: !app.account() })
       ]);
       if (route === "appearance") return section(t("ui.theme_447")) + list(colors.map(([id, label, icon]) =>
-        choice(label, `theme:${id}`, (app.state.theme === "knight" ? "dark" : app.state.theme || "light") === id, icon)))
+        choice(label, `theme:${id}`, (app.state.theme || "light") === id, icon)))
         + section(t("ui.accent_color")) + `<div class="settings-accents" role="group" aria-label="${t("ui.accent_color")}">${accents.map(([id, label]) => {
           const selected = (app.state.accent || "blue") === id;
           return `<button type="button" data-action="accent:${id}" data-accent-choice="${id}" aria-pressed="${selected}"><span aria-hidden="true">${selected ? "✓" : ""}</span>${label}</button>`;
