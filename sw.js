@@ -1,4 +1,4 @@
-const cacheName = "crest-v2.0-dev.32";
+const cacheName = "crest-v2.0";
 const assets = [
   "./",
   "./index.html",
@@ -6,14 +6,14 @@ const assets = [
   "./account-protection.js?v=1",
   "./i18n.js?v=1",
   "./appearance-init.js?v=2",
-  "./styles.css?v=2.0-dev.32",
+  "./styles.css?v=2.0",
   "./vendor/supabase-2.110.3.js?v=30",
   "./supabase/functions/_shared/organizer.js?v=2.0-dev.22",
   "./supabase/functions/_shared/progress-validation.browser.js?v=3",
   "./backup-storage.js?v=1",
-  "./settings.js?v=2.0-dev.32",
+  "./settings.js?v=2.0",
   "./progress-sync.js?v=7",
-  "./script.js?v=2.0-dev.32",
+  "./script.js?v=2.0",
   "./assets/figma/challenge-switch.svg",
   "./assets/figma/analytics-rest.svg",
   "./assets/figma/close.svg",
@@ -45,10 +45,16 @@ const fonts = [
   "./assets/fonts/inter-latin-wght-normal.woff2"
 ];
 
+const appScript = assets.find((asset) => asset.startsWith("./script.js?v=")).slice(2);
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(cacheName).then(async (cache) => {
-      await cache.addAll(assets);
+      await cache.addAll(assets.map((asset) => new Request(new URL(asset, self.registration.scope), { cache: "reload" })));
+      const page = await cache.match("./index.html");
+      if (!page || !(await page.text()).includes(`src="${appScript}"`)) {
+        throw new Error("Crest shell does not match the worker version yet");
+      }
       await Promise.allSettled(fonts.map((font) => cache.add(font)));
       await self.skipWaiting();
     })

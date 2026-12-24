@@ -1,0 +1,19 @@
+# Preserve the browser bundle under Jekyll's otherwise hidden _shared directory.
+include:
+  - _shared
+exclude:
+  - .env.example
+  - docs
+  - tests
+  - tools
+  - supabase/config.toml
+  - supabase/cron
+  - supabase/migrations
+  - supabase/tests
+  - supabase/functions/README.md
+  - supabase/functions/crest-agent-api
+  - supabase/functions/crest-api
+  - supabase/functions/crest-cron-dispatch
+  - supabase/functions/crest-user-api
+  - supabase/functions/_shared/*.ts
+  - supabase-setup.sql

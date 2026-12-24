@@ -17,6 +17,7 @@ private-backups/
 exports/
 *.local.json
 *.dump
+page-[0-9][0-9][0-9][0-9][0-9][0-9].csv
 crest.partial
 
 # Local tooling

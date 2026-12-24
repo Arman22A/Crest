@@ -125,25 +125,33 @@ test("worker handles malformed push and keeps notification clicks in the install
 });
 
 test("a worker is not promoted until its required shell has been cached", async () => {
-  for (const reject of [false, true]) {
+  for (const result of ["current", "missing asset", "stale HTML"]) {
     const handlers = {};
+    const scope = "https://example.test/Crest/";
     let promoted = false;
     let finishAssets;
     const assets = new Promise((resolve, rejectAssets) => {
-      finishAssets = () => reject ? rejectAssets(new Error("missing asset")) : resolve();
+      finishAssets = () => result === "missing asset" ? rejectAssets(new Error(result)) : resolve();
     });
     runInNewContext(read("sw.js"), {
-      caches: { open: async () => ({ addAll: () => assets, add: async () => {} }) },
-      self: { addEventListener: (type, callback) => handlers[type] = callback,
+      URL, Request, caches: { open: async () => ({
+        addAll: (requests) => {
+          assert.ok(requests.every((request) => request.cache === "reload" && request.url.startsWith(scope)));
+          return assets;
+        },
+        match: async () => ({ text: async () => result === "current" ? read("index.html") : '<script src="script.js?v=46"></script>' }),
+        add: async () => {}
+      }) },
+      self: { registration: { scope }, addEventListener: (type, callback) => handlers[type] = callback,
         skipWaiting: async () => { promoted = true; } }
     });
     let install;
     handlers.install({ waitUntil: promise => { install = promise; } });
     assert.equal(promoted, false);
     finishAssets();
-    if (reject) await assert.rejects(install, /missing asset/);
+    if (result !== "current") await assert.rejects(install, /missing asset|does not match/);
     else await install;
-    assert.equal(promoted, !reject);
+    assert.equal(promoted, result === "current");
   }
 });
 
