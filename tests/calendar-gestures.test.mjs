@@ -86,8 +86,11 @@ test("scroll, horizontal swipe, pinch and touch cancellation do not open a calen
   assert.deepEqual(events, [["swipe", -1], ["scale", "week"]]);
 });
 
-test("the selection keeps its square without hiding the independent progress ring", () => {
-  assert.match(css, /\.day-cell:is\(\.is-selected, \.is-in-range, \.is-range-edge\) \.day-number\s*\{\s*border-radius: 4px/);
+test("single-date selection, range and today use distinct markers without hiding the progress ring", () => {
+  assert.match(css, /\.day-cell\.is-selected \.day-number\s*\{[^}]*border-radius: 50%/);
+  assert.match(css, /\.day-cell:is\(\.is-in-range, \.is-range-edge\):not\(\.is-selected\) \.day-number\s*\{\s*border-radius: 4px/);
+  assert.match(css, /\.day-cell\.is-selected \.day-progress-ring\s*\{\s*inset: 0/);
+  assert.match(css, /\.day-cell\.is-today \.day-number::after\s*\{[^}]*border-radius: 50%/);
   assert.doesNotMatch(css, /\.day-progress-ring\s*\{[^}]*visibility:\s*hidden/);
 });
 

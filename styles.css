@@ -2709,19 +2709,50 @@ html[data-theme="dark"] .schedule-task-actions button:not([data-task-action="del
 .calendar-selection .selection-error { color: var(--coral); }
 .calendar-selection .primary-button { width: 100%; }
 .calendar-selection .primary-button:disabled { opacity: .48; cursor: default; }
-html[data-theme] .planner-calendar .calendar-grid .day-cell:is(.is-selected, .is-in-range, .is-range-edge) .day-number {
-  border-radius: 4px; background: var(--blue-soft); color: var(--ink);
+/* Preserve the ring; selection is a circular fill inside it. */
+html[data-theme] .planner-calendar .calendar-grid .day-cell:is(.is-in-range, .is-range-edge):not(.is-selected) .day-number {
+  border-radius: 4px;
+  background: var(--blue-soft);
+  color: var(--ink);
 }
-html[data-theme] .planner-calendar .calendar-grid .day-cell:is(.is-selected, .is-range-edge) .day-number {
-  border-color: var(--accent); font-weight: 700;
+html[data-theme] .planner-calendar .calendar-grid .day-cell.is-range-edge:not(.is-selected) .day-number {
+  border-color: var(--accent);
+  font-weight: 700;
 }
-.planner-calendar .calendar-grid .day-cell:is(.is-selected, .is-in-range, .is-range-edge) .day-progress-ring {
+.planner-calendar .calendar-grid .day-cell:is(.is-in-range, .is-range-edge):not(.is-selected) .day-progress-ring {
   inset: 3px;
   width: calc(100% - 6px);
   height: calc(100% - 6px);
 }
-.planner-calendar .calendar-grid .day-cell:is(.is-selected, .is-in-range, .is-range-edge) .day-ring-track {
+.planner-calendar .calendar-grid .day-cell:is(.is-in-range, .is-range-edge):not(.is-selected) .day-ring-track {
   stroke: color-mix(in srgb, var(--muted) 55%, var(--panel));
+}
+html[data-theme] .planner-calendar .calendar-grid .day-cell.is-selected .day-number {
+  position: relative;
+  border-radius: 50%;
+  border-color: transparent;
+  background: var(--blue-soft);
+  color: var(--ink);
+  font-weight: 700;
+  box-shadow: none;
+  outline: none;
+}
+.planner-calendar .calendar-grid .day-cell.is-selected .day-progress-ring {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.planner-calendar .calendar-grid .day-cell.is-today .day-number::after {
+  content: "";
+  position: absolute;
+  bottom: -5px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--blue);
+  pointer-events: none;
 }
 .planner-calendar .day-cell { -webkit-touch-callout: none; user-select: none; }
 

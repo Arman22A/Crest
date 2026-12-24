@@ -54,6 +54,8 @@ test("the release worker, HTML and cached app script use the same release versio
   assert.ok(version);
   assert.ok(read("index.html").includes(`src="script.js?v=${version}"`));
   assert.ok(worker.includes(`"./script.js?v=${version}"`));
+  assert.ok(read("index.html").includes(`href="styles.css?v=${version}"`));
+  assert.ok(worker.includes(`"./styles.css?v=${version}"`));
   assert.ok(read("script.js").includes(`register("sw.js?v=${version}", { updateViaCache: "none" })`));
 });
 
