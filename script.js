@@ -249,6 +249,7 @@
   });
   document.querySelector("#openOrganizerSearch").addEventListener("click", openOrganizerSearch);
   document.querySelector("#openRailSearch").addEventListener("click", openOrganizerSearch);
+  document.querySelector("#openCrestHome").addEventListener("click", openCalendarHome);
   bindOrganizerRail();
   applyTheme(state.theme || "light");
   applyAccent(state.accent);
@@ -2653,6 +2654,15 @@
     return keys.filter(isDateKey).sort()[0];
   }
 
+  function openCalendarHome() {
+    dateSelection = null;
+    calendarScale = "month";
+    calendarScaleInput.value = calendarScale;
+    openDay(formatKey(today), { render: false });
+    showOrganizerPage("calendar");
+    window.scrollTo(0, 0);
+  }
+
   function showOrganizerPage(page) {
     const changed = page !== organizerPage;
     taskActions.hidePopover?.();
@@ -2692,6 +2702,7 @@
     });
   }
   function bindOrganizerRail() {
+    const expandedWidth = 66;
     const handle = document.querySelector("#organizerRailHandle");
     const layout = handle.closest(".organizer-layout");
     const nav = handle.closest(".organizer-nav");
@@ -2702,29 +2713,29 @@
     };
     const finish = (value) => {
       layout.classList.remove("rail-dragging");
-      width(value < 35 ? 10 : 60);
+      width(value < 35 ? 10 : expandedWidth);
       nav.querySelectorAll("button").forEach((button) => { button.inert = value < 35; });
       start = null;
     };
     handle.setAttribute("aria-valuemin", "10");
-    handle.setAttribute("aria-valuemax", "60");
-    width(60);
+    handle.setAttribute("aria-valuemax", String(expandedWidth));
+    width(expandedWidth);
     handle.addEventListener("pointerdown", (event) => {
       if (event.button !== 0) return;
       start = { x: event.clientX, width: nav.getBoundingClientRect().width };
       handle.setPointerCapture(event.pointerId);
       layout.classList.add("rail-dragging");
     });
-    const update = (event) => Math.min(60, Math.max(10, start.width + event.clientX - start.x));
+    const update = (event) => Math.min(expandedWidth, Math.max(10, start.width + event.clientX - start.x));
     handle.addEventListener("pointermove", (event) => { if (start) width(update(event)); });
     handle.addEventListener("pointerup", (event) => { if (start) finish(update(event)); });
     handle.addEventListener("pointercancel", () => { if (start) finish(start.width); });
     handle.addEventListener("keydown", (event) => {
       if (!["ArrowLeft", "ArrowRight", "Enter"].includes(event.key)) return;
       event.preventDefault();
-      finish(event.key === "ArrowRight" || (event.key === "Enter" && handle.getAttribute("aria-valuenow") === "10") ? 60 : 10);
+      finish(event.key === "ArrowRight" || (event.key === "Enter" && handle.getAttribute("aria-valuenow") === "10") ? expandedWidth : 10);
     });
-    window.matchMedia("(max-width: 760px)").addEventListener("change", (event) => { if (event.matches) finish(60); });
+    window.matchMedia("(max-width: 760px)").addEventListener("change", (event) => { if (event.matches) finish(expandedWidth); });
   }
 
   function showOrganizerDialog(title, body) {
@@ -5441,7 +5452,7 @@
 
   if ("serviceWorker" in navigator) {
     const registerWorker = () => {
-      void navigator.serviceWorker.register("sw.js?v=2.0.1", { updateViaCache: "none" }).then((registration) => {
+      void navigator.serviceWorker.register("sw.js?v=2.0.2", { updateViaCache: "none" }).then((registration) => {
         void registration.update().catch(() => {});
         if (registration.active) return refreshNotificationSubscription();
         const worker = registration.installing || registration.waiting;

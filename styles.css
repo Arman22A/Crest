@@ -2336,8 +2336,6 @@ html[data-theme] { --blue: var(--accent); }
 #headerStreak .streak-chip { min-width: 0; grid-template-columns: 28px auto; }
 #headerStreak .streak-chip strong { color: var(--ink); font-size: 16px; }
 .organizer-layout { gap: 0; min-height: calc(100dvh - 76px); }
-.organizer-rail-logo { width: 32px; height: 32px; place-self: center; margin: 0; }
-.organizer-nav:has(button[inert]) .organizer-rail-logo { visibility: hidden; }
 .organizer-nav button { min-height: 48px; }
 .organizer-nav button[aria-current="page"] { color: var(--accent); background: transparent; }
 .organizer-nav button:hover { color: var(--accent); }
@@ -2622,9 +2620,14 @@ html[data-theme="dark"][data-accent="blue"] :is(.auth-submit, #settingsSpace .pr
   .topbar { grid-area: head; }
   .organizer-layout { display: contents; }
   .organizer-pages { grid-area: pages; }
-  .organizer-nav { grid-area: rail; position: sticky; top: 0; width: var(--rail-width, 60px); height: 100dvh; border-right: 1px solid var(--line);
+  .organizer-nav { grid-area: rail; position: sticky; top: 0; width: var(--rail-width, 66px); height: 100dvh; border-right: 1px solid var(--line);
     grid-template-rows: 76px 48px 48px 48px 48px 1fr 60px; align-content: stretch; gap: 0; }
   .organizer-nav button { width: 100%; }
+  .organizer-nav button.organizer-rail-logo { width: 48px; height: 48px; padding: 0; place-self: center; }
+  .organizer-rail-logo img { display: block; width: 38px; height: 38px; }
+  .organizer-nav button:hover { background: var(--panel-soft); }
+  .organizer-nav button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+  .organizer-nav .crest-nav-icon { width: 26px; height: 26px; mask-size: contain; }
   .organizer-nav button > span:last-child { position: absolute; height: 1px; width: 1px; overflow: hidden; clip-path: inset(50%); }
   .organizer-nav #openRailSettings { grid-row: 7; }
   .app-shell:has(.organizer-nav button[inert]) #profileButton { display: grid; }
@@ -2650,7 +2653,7 @@ html[data-theme="dark"][data-accent="blue"] :is(.auth-submit, #settingsSpace .pr
   .organizer-layout { min-height: calc(100dvh - 142px - env(safe-area-inset-bottom)); }
   .organizer-nav { min-height: 66px; padding: 4px 0 max(4px, env(safe-area-inset-bottom)); }
   .organizer-nav button { min-height: 58px; font-size: 11px; gap: 5px; }
-  .organizer-rail-logo, #profileButton, #openRailSearch { display: none; }
+  .organizer-nav .organizer-rail-logo, #profileButton, #openRailSearch { display: none; }
   .organizer-page { padding: 23px 20px; }
   .topbar { position: relative; }
   .task-modal.is-open { inset: 76px 0 calc(66px + env(safe-area-inset-bottom)); z-index: 19; padding: 0; background: var(--panel); }

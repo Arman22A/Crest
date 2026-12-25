@@ -1,4 +1,4 @@
-const cacheName = "crest-v2.0.1";
+const cacheName = "crest-v2.0.2";
 const assets = [
   "./",
   "./index.html",
@@ -6,14 +6,14 @@ const assets = [
   "./account-protection.js?v=1",
   "./i18n.js?v=1",
   "./appearance-init.js?v=2",
-  "./styles.css?v=2.0.1",
+  "./styles.css?v=2.0.2",
   "./vendor/supabase-2.110.3.js?v=30",
   "./supabase/functions/_shared/organizer.js?v=2.0-dev.22",
   "./supabase/functions/_shared/progress-validation.browser.js?v=3",
   "./backup-storage.js?v=1",
   "./settings.js?v=2.0",
   "./progress-sync.js?v=7",
-  "./script.js?v=2.0.1",
+  "./script.js?v=2.0.2",
   "./assets/figma/challenge-switch.svg",
   "./assets/figma/analytics-rest.svg",
   "./assets/figma/close.svg",
@@ -34,7 +34,7 @@ const assets = [
   "./assets/figma/search.svg",
   "./assets/figma/task-bolt.svg",
   "./manifest.webmanifest?v=2",
-  "./crest-star.svg",
+  "./crest-star.svg?v=2.0.2",
   "./icon-192.png?v=2",
   "./icon-512.png?v=2",
   "./apple-touch-icon.png?v=2"

@@ -13,16 +13,16 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="application-name" content="Crest">
     <title>Crest</title>
-    <link rel="icon" href="crest-star.svg" type="image/svg+xml">
+    <link rel="icon" href="crest-star.svg?v=2.0.2" type="image/svg+xml">
     <link rel="apple-touch-icon" href="apple-touch-icon.png?v=2">
     <link rel="manifest" href="manifest.webmanifest?v=2">
-    <link rel="stylesheet" href="styles.css?v=2.0.1">
+    <link rel="stylesheet" href="styles.css?v=2.0.2">
   </head>
   <body>
     <div class="auth-screen" id="authScreen" aria-live="polite">
       <section class="auth-card" aria-labelledby="authTitle">
         <div class="auth-brand">
-          <img src="crest-star.svg" alt="">
+          <img src="crest-star.svg?v=2.0.2" alt="">
           <div>
             <h1 id="authTitle">Crest</h1>
             <p data-i18n="ui.your_calendar_on_all_your_devices">Твой календарь на всех устройствах</p>
@@ -101,7 +101,9 @@
 
       <div class="organizer-layout">
       <nav class="organizer-nav" aria-label="Разделы Crest" data-i18n-aria-label="ui.crest_sections">
-        <img class="organizer-rail-logo" src="crest-star.svg" alt="">
+        <button type="button" class="organizer-rail-logo" id="openCrestHome" aria-label="Календарь" title="Календарь" data-i18n-aria-label="ui.calendar" data-i18n-title="ui.calendar">
+          <img src="crest-star.svg?v=2.0.2" alt="" width="38" height="38">
+        </button>
         <button type="button" id="openRailSearch" title="Поиск" data-i18n-title="ui.search"><span class="crest-nav-icon" aria-hidden="true"></span><span data-i18n="ui.search">Поиск</span></button>
         <button type="button" data-organizer-page="calendar" aria-current="page" title="Календарь" data-i18n-title="ui.calendar"><span class="crest-nav-icon" aria-hidden="true"></span><span data-i18n="ui.calendar">Календарь</span></button>
         <button type="button" data-organizer-page="habits" title="Привычки" data-i18n-title="ui.habits"><span class="crest-nav-icon" aria-hidden="true"></span><span data-i18n="ui.habits">Привычки</span></button>
@@ -434,6 +436,6 @@
     <script src="backup-storage.js?v=1"></script>
     <script src="settings.js?v=2.0"></script>
     <script src="progress-sync.js?v=7"></script>
-    <script src="script.js?v=2.0.1"></script>
+    <script src="script.js?v=2.0.2"></script>
   </body>
 </html>
