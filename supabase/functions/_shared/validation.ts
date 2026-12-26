@@ -89,18 +89,23 @@ export function validateUserAction(body: Record<string, unknown>) {
   if (!USER_ACTIONS.has(action)) {
     throw new HttpError(400, "UNKNOWN_ACTION", "Unknown action");
   }
+  const operationId = (action === "push" || action === "pull") && body.operationId !== undefined
+    ? expectString(body.operationId, "operationId", 36) : undefined;
+  if (operationId !== undefined && !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(operationId)) {
+    throw invalid("Invalid sync operation ID");
+  }
   if (action === "pull") {
-    expectOnlyKeys(body, ["action"], "pull request");
-    return { action } as const;
+    expectOnlyKeys(body, ["action", "operationId"], "pull request");
+    return { action, ...(operationId ? { operationId } : {}) } as const;
   }
   if (action === "push") {
-    expectOnlyKeys(body, ["action", "baseRevision", "payload", "reminderDays", "clientGeneration"], "push request");
+    expectOnlyKeys(body, ["action", "baseRevision", "payload", "reminderDays", "clientGeneration", "operationId"], "push request");
     const baseRevision = expectInteger(body.baseRevision, "baseRevision", 0, Number.MAX_SAFE_INTEGER);
     const clientGeneration = body.clientGeneration === undefined ? 1 :
       expectInteger(body.clientGeneration, "clientGeneration", 1, 2);
     const payload = validateProgressPayload(body.payload);
     const reminderDays = body.reminderDays === undefined ? undefined : validateReminderDays(body.reminderDays);
-    return { action, baseRevision, payload, reminderDays, clientGeneration } as const;
+    return { action, baseRevision, payload, reminderDays, clientGeneration, ...(operationId ? { operationId } : {}) } as const;
   }
   if (action === "restore" || action === "restore_status" || action === "restore_cancel") {
     const operationId = expectString(body.operationId, "operationId", 36);

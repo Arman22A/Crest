@@ -4415,7 +4415,8 @@
     const settings = getSyncSettings({ silent: options.auto });
     if (!settings) return false;
     await readSharedProgress();
-    if (state.localSync?.conflict) return showProgressConflict();
+    if (state.localSync?.conflict && !canReviewOldSend()) return showProgressConflict();
+    if (navigator.onLine === false) return false;
     if (!state.localSync?.pending && state.cloudRevision && !state.localSync?.confirmed && !state.syncCode) {
       return pullCloudState({ auto: options.auto });
     }
@@ -4435,16 +4436,32 @@
         const revision = state.cloudRevision || 0;
         const previousAttempt = state.localSync?.inFlight;
         try {
+          let operationId = previousAttempt?.operationId;
           if (previousAttempt?.revision === revision) {
+            // Read before replay. If a late write races this read, CAS still fences the retry.
+            if (!usesLegacyMigration) {
+              const latest = await cloudRequest("pull", settings, operationId ? { operationId } : {});
+              if (!Number.isSafeInteger(latest.revision) || latest.revision < revision ||
+                latest.revision < (state.localSync.conflict?.revision || 0) ||
+                Boolean(latest.exists) !== (latest.revision > 0) ||
+                (latest.appliedRevision != null && latest.appliedRevision > latest.revision)) {
+                throw new Error("Inconsistent progress snapshot");
+              }
+              if (latest.revision > revision) {
+                throw Object.assign(new Error("Progress advanced"), { code: "REVISION_CONFLICT", details: latest });
+              }
+            }
             requestPayload = previousAttempt.payload;
           } else {
+            if (!usesLegacyMigration) operationId = crypto.randomUUID();
             await updateSharedProgress(async () => {
               requestPayload = exportProgressState();
-              state.localSync = { ...state.localSync, pending: true, inFlight: { revision, payload: requestPayload } };
+              state.localSync = { ...state.localSync, pending: true, inFlight: { revision, payload: requestPayload, operationId } };
               await writeProgressSnapshot();
             });
           }
           const result = await cloudRequest("push", settings, {
+            ...(operationId ? { operationId } : {}),
             payload: requestPayload,
             clientGeneration: 2,
             baseRevision: revision,
@@ -4488,26 +4505,37 @@
           return !pending;
         } catch (error) {
           const conflict = error?.code === "REVISION_CONFLICT" ? error.details : null;
-          if (!conflict || !conflict.payload || !Number.isSafeInteger(conflict.revision)) throw error;
+          if (!conflict || !conflict.payload || typeof conflict.payload !== "object" || Array.isArray(conflict.payload)) throw error;
           if (!Number.isSafeInteger(conflict.revision) || conflict.revision <= revision) throw error;
           const confirmed = normalizeSyncSnapshot(conflict.payload);
           const rebased = await updateSharedProgress(async () => {
             const baseline = state.localSync?.confirmed;
             const sent = state.localSync?.inFlight;
-            if ((!baseline && state.cloudRevision && !usesLegacyMigration) ||
-              (previousAttempt && sent && conflict.revision > sent.revision + 1)) {
+            const current = exportProgressState();
+            const tracked = sent?.operationId && conflict.operationId === sent.operationId;
+            const accepted = tracked && conflict.appliedRevision === revision + 1;
+            const rejected = tracked && conflict.appliedRevision === null;
+            const identical = sent && progressSync.equal(confirmed, sent.payload);
+            const uncertain = previousAttempt && conflict.revision > revision + 1 && !accepted && !rejected && !identical;
+            // Pre-receipt clients: proceed only when both possible histories converge.
+            if ((!baseline && revision && !usesLegacyMigration && !accepted && !identical) ||
+              (uncertain && !equivalentSyncOutcomes(baseline, sent.payload, confirmed, current))) {
               state.localSync = { ...state.localSync, pending: true, conflict: { revision: conflict.revision } };
               await writeProgressSnapshot();
               return showProgressConflict();
             }
-            const ancestor = sent && conflict.revision === sent.revision + 1 &&
-              progressSync.equal(confirmed, sent.payload) ? sent.payload : baseline;
-            if (!await applyMergedProgress(ancestor, confirmed, exportProgressState(), true,
-              conflict.updatedAt, conflict.revision, { confirmed, pending: true })) return false;
+            const ancestor = accepted || identical || uncertain ? sent.payload : baseline;
+            const pending = !progressSync.equal(current, ancestor);
+            if (!await applyMergedProgress(ancestor, confirmed, current, pending,
+              conflict.updatedAt, conflict.revision, { confirmed, pending })) return false;
             requestPayload = exportProgressState();
             return true;
           });
           if (!rebased) return false;
+          if (!state.localSync.pending) {
+            setSyncStatus(t("ui.account_synced"), "ok");
+            return true;
+          }
           if (attempt > 0) {
             scheduleCloudSave();
             return false;
@@ -4541,6 +4569,22 @@
     return false;
   }
 
+  function canReviewOldSend() {
+    const sync = state.localSync;
+    return !sync?.conflict?.kind && sync?.pending && !state.syncCode &&
+      sync.inFlight?.revision === state.cloudRevision && Boolean(sync.inFlight?.payload);
+  }
+
+  function equivalentSyncOutcomes(base, sent, remote, local) {
+    if (!base) return false;
+    const outcomes = [base, sent].map(ancestor => {
+      const merged = progressSync.merge(ancestor, remote, local);
+      return { merged, reminders: progressSync.reminderConflicts(ancestor, remote, local),
+        rest: progressSync.restConflictIds(ancestor, remote, local, merged) };
+    });
+    return progressSync.equal(...outcomes) && !outcomes[0].rest.length && !outcomes[0].reminders.length;
+  }
+
   async function waitForCloudIdle(timeout = 8000) {
     const startedAt = Date.now();
     while (isCloudBusy && Date.now() - startedAt < timeout) {
@@ -4559,7 +4603,7 @@
     if (!settings) return;
     try { await readSharedProgress(); } catch { return reportProgressStorageError(); }
     if (isCloudBusy) return false;
-    if (state.localSync?.conflict) return showProgressConflict();
+    if (state.localSync?.conflict && !canReviewOldSend()) return showProgressConflict();
     if (state.localSync?.pending || state.syncCode) return pushCloudState({ auto: options.auto });
     const before = exportProgressState();
 
@@ -4768,7 +4812,8 @@
         "Content-Type": "application/json"
       },
       body: JSON.stringify({ action, ...data }),
-      ...(["subscribe", "unsubscribe", "test_notification"].includes(action) ? { signal: AbortSignal.timeout(10000) } : {})
+      ...(["pull", "push"].includes(action) ? { signal: AbortSignal.timeout(30000) }
+        : ["subscribe", "unsubscribe", "test_notification"].includes(action) ? { signal: AbortSignal.timeout(10000) } : {})
     });
     const result = await response.json().catch(() => ({}));
     if (epoch === authEpoch && response.status === 401 && !options.retried &&
@@ -5452,7 +5497,7 @@
 
   if ("serviceWorker" in navigator) {
     const registerWorker = () => {
-      void navigator.serviceWorker.register("sw.js?v=2.0.2", { updateViaCache: "none" }).then((registration) => {
+      void navigator.serviceWorker.register("sw.js?v=2.0.3", { updateViaCache: "none" }).then((registration) => {
         void registration.update().catch(() => {});
         if (registration.active) return refreshNotificationSubscription();
         const worker = registration.installing || registration.waiting;

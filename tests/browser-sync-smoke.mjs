@@ -24,6 +24,7 @@ assert.equal(execFileSync("docker", ["port", container, "5432/tcp"], { encoding:
 const mime = { ".js": "text/javascript", ".html": "text/html", ".css": "text/css", ".svg": "image/svg+xml",
   ".png": "image/png", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json" };
 let workerUpgrade = false;
+let dropNextCommit = false, droppedRevision;
 // Serve the real app with only the connection constants replaced; block any external traffic.
 const server = createServer(async (req, res) => {
   const path = new URL(req.url, "http://127.0.0.1").pathname;
@@ -42,6 +43,13 @@ const server = createServer(async (req, res) => {
       for await (const chunk of req) body.push(chunk);
       const reply = await fetch(target, { method: req.method, headers, body: body.length ? Buffer.concat(body) : undefined,
         redirect: "manual" });
+      if (dropNextCommit && reply.ok && path.endsWith("/crest-user-api") &&
+        JSON.parse(Buffer.concat(body).toString()).action === "push") {
+        droppedRevision = (await reply.json()).revision;
+        dropNextCommit = false;
+        res.destroy();
+        return;
+      }
       res.writeHead(reply.status, { "Content-Type": reply.headers.get("content-type") || "application/json",
         "Cache-Control": "no-store" });
       res.end(Buffer.from(await reply.arrayBuffer()));
@@ -93,11 +101,13 @@ try {
     const serverTasks = async () => Object.values((await stored()).calendarData?.tasks?.dayPlans || {})
       .flatMap(row => row.tasks || []).map(row => row.title);
     const browser = await engine.launch();
+    const peer = await (engine === chromium ? webkit : chromium).launch();
     const errors = [];
     try {
-      async function device() {
-        const context = await browser.newContext({ viewport: { width, height }, timezoneId: "Europe/Moscow",
-          reducedMotion: "reduce", hasTouch: width < 600 });
+      async function device(target = browser) {
+        const mobile = (target === browser) === (width < 600);
+        const context = await target.newContext({ viewport: mobile ? { width: 390, height: 850 } : { width: 1440, height: 900 },
+          timezoneId: "Europe/Moscow", reducedMotion: "reduce", hasTouch: mobile });
         const page = await context.newPage();
         page.on("pageerror", error => errors.push(error.message));
         page.on("response", async reply => {
@@ -135,8 +145,34 @@ try {
       await eventually(async () => (await serverTasks()).includes("Connected task")).catch(error => {
         throw new Error(`${name} first sync failed: ${errors.join("; ")}`, { cause: error });
       });
-      const b = await device();
+      const b = await device(peer);
       await b.page.locator(".task-row").filter({ hasText: "Connected task" }).waitFor();
+      // Drop only the response, after real Auth, Edge, CAS and receipt commit.
+      droppedRevision = null;
+      dropNextCommit = true;
+      await add(a.page, "Lost reply");
+      await eventually(() => Boolean(droppedRevision));
+      await a.context.addCookies([{ name: "crest-test-offline", value: "1", url: origin }]);
+      assert.equal(sql("select count(*) from private.crest_sync_receipts where user_id='" + id +
+        "' and revision=" + droppedRevision), "1");
+      const accepted = b.page.locator(".task-row").filter({ hasText: "Lost reply" });
+      await accepted.waitFor({ timeout: 35000 }); // Automatic polling, no focus/reload.
+      await accepted.locator(".task-content-button").click();
+      b.page.once("dialog", dialog => dialog.accept());
+      await b.page.locator("[data-task-action=delete]").click();
+      await eventually(async () => !(await serverTasks()).includes("Lost reply"));
+      await add(b.page, "Later revision");
+      await eventually(async () => (await serverTasks()).includes("Later revision"));
+      await add(a.page, "Still pending");
+      await a.page.reload();
+      await a.page.locator(".task-row").filter({ hasText: "Still pending" }).waitFor();
+      await a.context.clearCookies({ name: "crest-test-offline" });
+      await a.page.evaluate(() => window.dispatchEvent(new Event("online")));
+      await eventually(async () => (await serverTasks()).includes("Still pending"));
+      assert.equal((await serverTasks()).includes("Lost reply"), false);
+      await a.page.locator(".task-row").filter({ hasText: "Later revision" }).waitFor();
+      assert.equal((await serverTasks()).filter(t => t === "Still pending").length, 1);
+      console.log("PASS", name, "lost committed response, remote deletion, restart, pending edit");
       // The proxy can cut the backend even for requests originating in the worker.
       if (name === "webkit") await a.context.addCookies([{ name: "crest-test-offline", value: "1", url: origin }]);
       else await a.context.setOffline(true);
@@ -199,7 +235,7 @@ try {
       }
       assert.deepEqual(errors, []);
       console.log("PASS", name, width, "Auth, PWA manifest/update, reconnect, concurrent profiles, task CRUD and linked habit completion");
-    } finally { await browser.close(); }
+    } finally { await peer.close(); await browser.close(); }
   }
 } finally {
   server.closeAllConnections();

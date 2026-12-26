@@ -488,7 +488,7 @@ test("ambiguous acknowledgement after multiple revisions pauses without replay o
   assert.match(a.status(), /Синхронизация приостановлена/);
   a = harness(disk, network);
   assert.equal(await a.pullCloudState(), false);
-  assert.equal(attempts, 1);
+  assert.equal(attempts, 0, "read before retry, never replay an ambiguous operation");
   const ids = (data) => Array.from(data.calendarData.tasks.dayPlans[date].tasks, ({ id }) => id).sort();
   assert.deepEqual(ids((await server("pull")).payload), ["new-B", "new-C", "new-D", "work"]);
   assert.deepEqual(ids(a.exportProgressState()), ["old-A", "unsent-A", "work"]);
@@ -497,5 +497,90 @@ test("ambiguous acknowledgement after multiple revisions pauses without replay o
   assert.deepEqual(ids(a.exportProgressState()), ["new-B", "new-C", "new-D", "work"]);
   assert.deepEqual(ids(a.readOrganizerBackups()[0].payload), ["old-A", "unsent-A", "work"]);
   assert.equal((await server("pull")).revision, 5);
-  assert.equal(attempts, 1);
+  assert.equal(attempts, 0);
+});
+
+test("pre-receipt pause resumes only when both possible histories agree", async () => {
+  const source = harness(new Map([[userKey, JSON.stringify(v1())]]), null, { preview: true }).exportProgressState();
+  const sent = structuredClone(source);
+  sent.calendarData.tasks.dayPlans[date].tasks.push(task("accepted"));
+  const remote = structuredClone(sent);
+  remote.calendarData.tasks.dayPlans[date].tasks.push(task("phone"));
+  const disk = new Map([[userKey, JSON.stringify({ ...sent, cloudRevision: 1,
+    localSync: { confirmed: source, pending: true, conflict: { revision: 4 }, inFlight: { revision: 1, payload: sent } } })]]);
+  const client = harness(disk, async action => {
+    assert.equal(action, "pull");
+    return { exists: true, payload: remote, revision: 5, updatedAt: checkpoint };
+  });
+  assert.equal(await client.pullCloudState({ auto: true }), true, client.status());
+  assert.equal(client.state.localSync.conflict, undefined);
+  assert.equal(client.state.localSync.pending, false);
+  assert.equal(client.state.calendarData.tasks.dayPlans[date].tasks.at(-1).id, "phone");
+});
+
+if (process.env.CREST_TEST_DB_CONTAINER === "supabase_db_crest") test("local Supabase: offline batch, concurrent writes and receipts", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const status = execFileSync(process.env.CREST_TEST_SUPABASE || "supabase", ["status", "-o", "env"],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  const config = Object.fromEntries([...status.matchAll(/^([A-Z_]+)="(.*)"\r?$/gm)].map(([, k, v]) => [k, v]));
+  assert.match(config.API_URL, /^http:\/\/127\.0\.0\.1:\d+$/);
+  const admin = config.SERVICE_ROLE_KEY, key = config.ANON_KEY;
+  const login = { email: crypto.randomUUID() + "@example.test", password: crypto.randomUUID() + "Ab!" };
+  async function request(route, token, data) {
+    const response = await fetch(config.API_URL + route, { method: "POST", headers: {
+      apikey: token === admin ? admin : key, Authorization: "Bearer " + token, "content-type": "application/json"
+    }, body: JSON.stringify(data) });
+    const result = await response.json();
+    if (!response.ok) throw Object.assign(new Error(result.code || String(response.status)), { code: result.code, details: result });
+    return result;
+  }
+  const { id } = await request("/auth/v1/admin/users", admin, { ...login, email_confirm: true });
+  assert.match(id, /^[a-f0-9-]{36}$/);
+  execFileSync("docker", ["exec", "supabase_db_crest", "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-c",
+    "insert into private.crest_app_owners(user_id) values ('" + id + "')"]);
+  async function session() {
+    const { access_token } = await request("/auth/v1/token?grant_type=password", key, login);
+    return (action, _, data) => request("/functions/v1/crest-user-api", access_token, { action, ...data });
+  }
+  const left = await session(), right = await session();
+  const seed = harness(new Map([[userKey, JSON.stringify(v1())]]), null, { preview: true }).exportProgressState();
+  await left("push", {}, { baseRevision: 0, clientGeneration: 2, payload: seed });
+  const disk = new Map(), b = harness(new Map(), right);
+  let online = true;
+  const network = (...args) => online ? left(...args) : Promise.reject(new Error("Disconnected"));
+  let a = harness(disk, network);
+  await a.pullCloudState();
+  await b.pullCloudState();
+  const rows = client => client.state.calendarData.tasks.dayPlans[date].tasks;
+  online = false;
+  for (let index = 0; index < 45; index++) {
+    rows(a).push(task("batch-" + index));
+    await a.saveState();
+    if (index === 0) assert.equal(await a.pushCloudState(), false);
+    if (index % 10 === 0) a = harness(disk, network);
+  }
+  for (const title of ["remote-1", "remote-2", "remote-3"]) {
+    rows(b)[0].title = title;
+    await b.saveState();
+    assert.equal(await b.pushCloudState(), true, b.status());
+  }
+  online = true;
+  assert.equal(await a.pullCloudState(), true, a.status());
+  await b.pullCloudState();
+  assert.equal(new Set(rows(b).map(row => row.id)).size, 46);
+  assert.equal(rows(b).length, 46);
+  assert.equal(rows(a)[0].title, "remote-3");
+  rows(a)[1].title = "A";
+  rows(b)[2].title = "B";
+  rows(a)[3].title = "first";
+  rows(b)[3].title = "second";
+  await Promise.all([a.saveState(), b.saveState()]);
+  assert.deepEqual(await Promise.all([a.pushCloudState(), b.pushCloudState()]), [true, true]);
+  await Promise.all([a.pullCloudState(), b.pullCloudState()]);
+  assert.deepEqual(structuredClone(rows(a)), structuredClone(rows(b)));
+  assert.equal(rows(a)[1].title, "A");
+  assert.equal(rows(a)[2].title, "B");
+  assert.ok(["first", "second"].includes(rows(a)[3].title));
+  assert.deepEqual(structuredClone(a.state.habitMarksV2), structuredClone(seed.habitMarksV2));
+  assert.deepEqual(structuredClone(b.state.habitsV2), structuredClone(seed.habitsV2));
 });

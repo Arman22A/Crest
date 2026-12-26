@@ -80,6 +80,10 @@ assert.equal(newDeviceSession.status, 200, "fresh authentication after revocatio
 assert.equal((await request("/functions/v1/crest-user-api", { token: newDeviceSession.data.access_token,
   body: { action: "pull" } })).status, 200, "fresh session can use Crest");
 const denied = [
+  await request("/rest/v1/rpc/crest_sync_receipt", { token, body: { p_user_id: id, p_operation_id: randomUUID() } }),
+  await request("/rest/v1/rpc/crest_commit_tracked", { token, body: {
+    p_user_id: id, p_session_id: randomUUID(), p_base_revision: 1, p_payload: {}, p_operation_id: randomUUID()
+  } }),
   await request("/rest/v1/progress_sync", { token, body: { sync_id: `user:${id}`, user_id: id, payload: {} } }),
   await request(`/rest/v1/progress_sync?user_id=eq.${id}`, { token, method: "PATCH", body: { payload: {} } }),
   await request("/rest/v1/rpc/crest_push_progress", { token, body: { p_base_revision: 1, p_payload: {} } }),
@@ -96,11 +100,19 @@ const subscription = await userApi({ action: "subscribe",
   deviceName:"CI", timezone:"Europe/Moscow", morningTime:"10:00", eveningTime:"16:00",
   privacyMode:"detailed", reminderDays:{} });
 assert.equal(subscription.status, 200, "synthetic subscription recorded without sending");
-const push = await userApi({ action: "push", baseRevision: 1, payload: { calendarData: {}, theme: "system",
+const syncId = randomUUID();
+const push = await userApi({ action: "push", operationId: syncId, baseRevision: 1, payload: { calendarData: {}, theme: "system",
   reminderTimezone:"Asia/Tokyo", reminderMorning:"08:45", reminderEvening:"19:20", notificationPrivacy:"neutral" } });
 assert.equal(push.status, 200, "authorized Edge push");
 assert.equal(push.data.revision, 2);
 assert.equal(push.data.remindersUpdated,true);
+assert.equal((await userApi({ action: "pull", operationId: syncId })).data.appliedRevision, 2);
+assert.equal((await userApi({ action: "pull", operationId: randomUUID() })).data.appliedRevision, null);
+assert.equal((await userApi({ action: "pull", operationId: "invalid" })).status, 400);
+const duplicate = await userApi({ action: "push", clientGeneration: 2, operationId: syncId,
+  baseRevision: 1, payload: { calendarData: {} } });
+assert.equal(duplicate.status, 409);
+assert.equal(duplicate.data.appliedRevision, 2);
 const readSettings = () => sql(
   `select timezone, to_char(morning_time, 'HH24:MI'), to_char(evening_time, 'HH24:MI'), privacy_mode
    from public.push_subscriptions where user_id = '${id}' and endpoint = '${endpoint}';`, { output: true }).trim();
@@ -141,6 +153,7 @@ for (const write of [userApi, legacyUser]) {
   assert.equal(rejectedOld.data.code, "CLIENT_UPDATE_REQUIRED");
 }
 assert.equal((await userApi({ action: "pull" })).data.payload.uiLanguage, "en");
+assert.equal((await userApi({ action: "pull", operationId: syncId })).data.appliedRevision, 2);
 const create = await request("/rest/v1/rpc/crest_create_agent", {
   token, body: { p_name: "Test", p_mode: "confirm", p_scopes: ["schedule.read", "task.create"] }
 });

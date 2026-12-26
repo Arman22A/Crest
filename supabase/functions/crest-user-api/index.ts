@@ -32,7 +32,8 @@ export default {
       await consumeRateLimit(context.supabase, input.action === "restore_status" ? "pull"
         : input.action === "restore" || input.action === "restore_cancel" ? "future_expensive" : input.action);
 
-      if (input.action === "pull") return await pullProgress(context.supabase, cors.headers);
+      if (input.action === "pull") return await pullProgress(context.supabase, cors.headers,
+        context.supabaseAdmin, context.userClaims.id, input.operationId);
       if (input.action === "restore" || input.action === "restore_status" || input.action === "restore_cancel") {
         const sessionId = context.jwtClaims?.session_id;
         if (typeof sessionId !== "string") throw new HttpError(401, "AUTH_REQUIRED", "Session required");
@@ -61,7 +62,14 @@ export default {
   }
 };
 
-async function pullProgress(supabase: any, headers: HeadersInit) {
+async function receipt(admin: any, userId: string, operationId?: string) {
+  if (!operationId) return {};
+  const { data, error } = await admin.rpc("crest_sync_receipt", { p_user_id: userId, p_operation_id: operationId });
+  if (error || (data !== null && !Number.isSafeInteger(data))) throw databaseError();
+  return { operationId, appliedRevision: data };
+}
+
+async function pullProgress(supabase: any, headers: HeadersInit, admin: any, userId: string, operationId?: string) {
   const { data, error } = await supabase
     .from("progress_sync")
     .select("payload,revision,updated_at")
@@ -70,6 +78,7 @@ async function pullProgress(supabase: any, headers: HeadersInit) {
   if (!data) return jsonResponse({ exists: false, payload: {}, revision: 0, updatedAt: null }, 200, headers);
   return jsonResponse({
     exists: true,
+    ...await receipt(admin, userId, operationId),
     payload: data.payload,
     revision: Number(data.revision),
     updatedAt: data.updated_at
@@ -85,6 +94,7 @@ async function pushProgress(
     baseRevision: number;
     payload: Record<string, unknown>;
     clientGeneration: number;
+    operationId?: string;
     reminderDays?: Record<string, unknown>;
   },
   headers: HeadersInit
@@ -101,7 +111,8 @@ async function pushProgress(
     }
   }
   const { data, error } = await admin
-    .rpc("crest_commit_progress", {
+    .rpc(input.operationId ? "crest_commit_tracked" : "crest_commit_progress", {
+      ...(input.operationId ? { p_operation_id: input.operationId } : {}),
       p_user_id: userId,
       p_session_id: sessionId,
       p_base_revision: input.baseRevision,
@@ -115,7 +126,8 @@ async function pushProgress(
   if (error || !data) throw databaseError();
 
   if (data.result_status === "conflict") {
-    return revisionConflict(data.current_revision, data.server_updated_at, data.server_payload, headers);
+    return revisionConflict(data.current_revision, data.server_updated_at, data.server_payload, headers,
+      await receipt(admin, userId, input.operationId));
   }
 
   let remindersUpdated = true;
@@ -135,8 +147,9 @@ async function pushProgress(
   }, 200, headers);
 }
 
-function revisionConflict(revision: unknown, updatedAt: unknown, payload: unknown, headers: HeadersInit) {
+function revisionConflict(revision: unknown, updatedAt: unknown, payload: unknown, headers: HeadersInit, proof = {}) {
   return jsonResponse({
+    ...proof,
     error: "Progress changed on another device", code: "REVISION_CONFLICT",
     exists: Number(revision) > 0, payload: payload || {}, revision: Number(revision) || 0, updatedAt: updatedAt || null
   }, 409, headers);
