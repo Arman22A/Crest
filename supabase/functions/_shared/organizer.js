@@ -140,8 +140,9 @@
     }
 
     let count = 0;
-    for (let key = shift(current, -1); key >= lower; key = shift(key, -1)) {
-      if (missedClosedCycle(key)) break;
+    for (let key = current; key >= lower; key = shift(key, -1)) {
+      // Today can earn a day immediately, but cannot break a streak before midnight.
+      if (key !== current && missedClosedCycle(key)) break;
       const required = habits.flatMap((habit) => {
         const rule = activeRule(habit, key);
         return due(rule, key) ? [{ habit, rule }] : [];
@@ -152,7 +153,7 @@
       const hasWork = tasks.length || required.length;
       if (hasWork && tasks.every(({ done }) => done) &&
           required.every(({ habit, rule }) => valueFor(habit, key) >= rule.amount)) count++;
-      else break;
+      else if (key !== current) break;
     }
     return count;
   }

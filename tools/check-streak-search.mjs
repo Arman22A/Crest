@@ -50,6 +50,7 @@ for (const [engine, type] of [["chromium", chromium], ["webkit", webkit]]) {
       for (const width of [390, 1440]) for (const theme of ["light", "dark"]) await searchUi(browser, engine, width, theme);
       await longHistory(browser, engine);
     }
+    await headerInsets(browser, engine);
     await seriesAndMotion(browser, engine);
   } finally { await browser.close(); }
 }
@@ -194,6 +195,28 @@ async function longHistory(browser, engine) {
   } finally { await close(); }
 }
 
+async function headerInsets(browser, engine) {
+  for (const theme of ["light", "dark"]) for (const width of [390, 1440]) {
+    const { p, close } = await open(browser, fixture([]), { width, theme });
+    try {
+      for (const inset of [0, 47, 59]) {
+        // Desktop WebKit has no notch. Supply the inset only, leaving layout to the real CSS.
+        if (inset === 59) await p.reload();
+        await p.evaluate(px => document.documentElement.style.setProperty("--header-safe-top", px + "px"), inset);
+        const bar = await p.locator(".topbar").boundingBox();
+        const offset = width === 390 ? inset : 0;
+        assert.equal(bar.height, 76 + offset);
+        for (const selector of [".topbar h1", "#headerStreak", ...(width === 390 ? ["#openOrganizerSearch"] : [])]) {
+          const box = await p.locator(selector).boundingBox();
+          assert.ok(box.y >= offset + 4 && Math.abs(box.y + box.height / 2 - offset - 38) < 2);
+        }
+        if (inset === 59) await shot(p, "header-" + width + "-" + theme + "-" + engine, ".topbar");
+      }
+    } finally { await close(); }
+  }
+  console.log("PASS", engine, "mobile and desktop header, both themes, 0/47/59px, reload");
+}
+
 async function seriesAndMotion(browser, engine) {
   const { p, close } = await open(browser,fixture([
     [shift(today,-1),task("yesterday"),true],[today,task("today"),true],[today,task("linked",{habitId:"h"}),true]
@@ -232,14 +255,12 @@ async function seriesAndMotion(browser, engine) {
       const score = a.p.locator("#topStreakScore");
       for (const name of ["Выполнить задачу: Продлить", "Снять отметку: Продлить", "Выполнить задачу: Продлить"]) {
         await a.p.getByRole("button",{name}).click();
-        assert.equal(await score.textContent(),"6");
-        assert.equal(await a.p.locator("#streakFlame").evaluate(n=>n.getAnimations().some(x=>x.animationName==="streak-burn")),false);
+        const completed = name.startsWith("Выполнить");
+        assert.equal(await a.p.locator("#streakFlame").evaluate(n=>n.getAnimations().some(x=>x.animationName==="streak-burn")),
+          completed && motion !== "reduce");
+        await a.p.clock.runFor(480);
+        assert.equal(await score.textContent(),completed ? "7" : "6");
       }
-      await shot(a.p,"before-midnight-"+motion+"-"+engine,".topbar");
-      await a.p.clock.fastForward(61_000);
-      assert.equal(await a.p.locator(".day-cell.is-today").getAttribute("data-date"),"2026-12-08");
-      await a.p.clock.runFor(450);
-      assert.equal(await a.p.locator("#topStreakScore").textContent(),"7");
       const effect = await a.p.locator("#streakFlame").evaluate(n=>{
         const flame = n.getAnimations().find(x=>x.animationName==="streak-burn");
         const group = n.querySelector(".flame-sparks");
@@ -257,10 +278,12 @@ async function seriesAndMotion(browser, engine) {
         assert.match(effect.glow,/67, 139, 250/);
         await shot(a.p,"blue-animation-"+engine,".topbar");
       }
-      await shot(a.p,"after-midnight-"+motion+"-"+engine,".topbar");
+      await a.p.clock.fastForward(61_000);
+      assert.equal(await a.p.locator(".day-cell.is-today").getAttribute("data-date"),"2026-12-08");
+      assert.equal(await score.textContent(),"7");
       await a.p.reload();
       assert.equal(await score.textContent(),"7");
     } finally { await a.close(); }
   }
-  console.log("PASS",engine,"partial 2/4, complete/undo/complete before Moscow midnight, 6->7 only after midnight and reload, three colors, blue sparks, reduced motion");
+  console.log("PASS",engine,"partial 2/4, instant 6->7->6->7, Moscow midnight and reload, three colors, blue sparks, reduced motion");
 }

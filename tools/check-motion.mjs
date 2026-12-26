@@ -108,6 +108,23 @@ for (const [engine, driver] of [["chromium", chromium], ["webkit", webkit]]) {
         await habit.press("Space");
         assert.equal(await habit.getAttribute("aria-pressed"), "true");
         assert.equal(await habit.evaluate((node) => document.activeElement === node), true);
+        const flame = q("#streakFlame");
+        const animation = await flame.evaluate((node) => {
+          const burn = node.getAnimations().find((item) => item.animationName === "streak-burn");
+          const sparks = node.querySelector(".flame-sparks");
+          const rise = sparks.getAnimations().find((item) => item.animationName === "streak-sparks");
+          if (burn && rise) {
+            burn.pause(); burn.currentTime = 396;
+            rise.pause(); rise.currentTime = 450;
+          }
+          return { duration: burn?.effect.getTiming().duration, sparks: getComputedStyle(sparks).fill, glow: getComputedStyle(node).filter };
+        });
+        assert.equal(animation.duration, 1800);
+        assert.equal(animation.sparks, "rgb(142, 215, 255)");
+        assert.match(animation.glow, /67, 139, 250/);
+        await page.clock.runFor(450);
+        assert.equal(await q("#topStreakScore").textContent(), "7");
+        await shot("02-blue-flame-peak", ".topbar");
 
         await nav("analytics");
         const chart = q(".chart-reveal").first();
@@ -145,23 +162,7 @@ for (const [engine, driver] of [["chromium", chromium], ["webkit", webkit]]) {
 
         await nav("calendar");
         await page.clock.fastForward(61_000);
-        const flame = q("#streakFlame");
-        const animation = await flame.evaluate((node) => {
-          const burn = node.getAnimations().find((item) => item.animationName === "streak-burn");
-          const sparks = node.querySelector(".flame-sparks");
-          const rise = sparks.getAnimations().find((item) => item.animationName === "streak-sparks");
-          if (burn && rise) {
-            burn.pause(); burn.currentTime = 396;
-            rise.pause(); rise.currentTime = 450;
-          }
-          return { duration: burn?.effect.getTiming().duration, sparks: getComputedStyle(sparks).fill, glow: getComputedStyle(node).filter };
-        });
-        assert.equal(animation.duration, 1800);
-        assert.equal(animation.sparks, "rgb(142, 215, 255)");
-        assert.match(animation.glow, /67, 139, 250/);
-        await page.clock.runFor(450);
         assert.equal(await q("#topStreakScore").textContent(), "7");
-        await shot("02-blue-flame-peak", ".topbar");
 
         await page.emulateMedia({ reducedMotion: "reduce" });
         await log();

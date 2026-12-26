@@ -8,6 +8,64 @@ const organizer = globalThis.CrestOrganizer;
 const { disciplineStreak, shift, periodKeys } = organizer;
 const rule = (from, patch = {}) => ({ from, frequency: "daily", unit: "fact", amount: 1, every: 1, ...patch });
 
+test("A–F: instant credit, incomplete today, undo, historical gap and empty day", () => {
+  const start = "2026-12-31", today = shift(start, 1);
+  const tasks = (n, done) => Array.from({ length: n }, (_, i) => ({ done: i < done }));
+  const score = (yesterday, current) => disciplineStreak(today, start, [],
+    d => d === today ? current : yesterday, () => 0, () => false);
+  assert.equal(score([], tasks(10, 9)), 0);
+  assert.equal(score([], tasks(10, 10)), 1);
+  const previous = tasks(10, 10), current = tasks(8, 7);
+  assert.equal(score(previous, current), 1);
+  current[7].done = true;
+  assert.equal(score(previous, current), 2);
+  current[7].done = false;
+  assert.equal(score(previous, current), 1);
+  previous[0].done = false;
+  current[7].done = true;
+  assert.equal(score(previous, current), 1);
+  assert.equal(score([], []), 0);
+  assert.equal(score(tasks(1, 1), []), 1);
+});
+
+test("3–14 consecutive days: reload, midnight and historical edits", () => {
+  const start = "2026-12-23";
+  const history = {};
+  const score = date => {
+    const saved = JSON.parse(JSON.stringify(history));
+    return disciplineStreak(date, start, [], key => saved[key] || [], () => 0, () => false);
+  };
+  for (let i = 0; i < 14; i++) {
+    const date = shift(start, i);
+    history[date] = [{ done: true }];
+    assert.equal(score(date), i + 1);
+    assert.equal(score(shift(date, 1)), i + 1);
+  }
+  history[shift(start, 10)][0].done = false;
+  assert.equal(score(shift(start, 13)), 3);
+});
+
+test("today: mixed frequencies, rest and archived obligations", () => {
+  const date = "2026-12-07";
+  const habits = [
+    { id: "count", versions: [rule(date, { amount: 4, unit: "count" })] },
+    { id: "mon", versions: [rule(date, { frequency: "weekdays", days: [0] })] },
+    { id: "week", versions: [rule(date, { frequency: "weekly", every: 3 })] }
+  ];
+  const marks = { count: 2, mon: 1 };
+  const score = () => disciplineStreak(date, date, habits, () => [{ done: false }],
+    h => marks[h.id] || 0, () => true);
+  assert.equal(score(), 0);
+  marks.count = 4;
+  assert.equal(score(), 1);
+  marks.mon = 0;
+  assert.equal(score(), 0);
+  habits[1].archivedAt = date;
+  assert.equal(score(), 1);
+  habits[0].archivedAt = date;
+  assert.equal(score(), 0);
+});
+
 test("14 days: current day, a historical gap, manual-only obligations, partial result and rest", () => {
   const days = periodKeys("2026-11-25", "2026-12-08");
   assert.equal(days.length, 14);
@@ -19,7 +77,7 @@ test("14 days: current day, a historical gap, manual-only obligations, partial r
   const run = (i) => disciplineStreak(days[i], days[0], [habit],
     date => noTasks.has(date) ? [] : [{ done: date !== days[13] }],
     (_, date) => complete.get(date) ?? 0, date => breaks.has(date));
-  assert.deepEqual(days.map((_, i) => run(i)), [0,1,2,3,4,5,5,0,0,1,2,3,0,1]);
+  assert.deepEqual(days.map((_, i) => run(i)), [1,2,3,4,5,5,5,0,1,2,3,3,1,1]);
   assert.equal(disciplineStreak("2026-12-09", days[0], [habit],
     date => [{ done: date !== days[13] }], (_, date) => complete.get(date) ?? 0, () => false), 0);
 });
@@ -46,8 +104,8 @@ test("45 days: independent weekly and monthly boundaries and a dated rule change
   const result = days.map(date => count(date, "manual"));
   assert.deepEqual(days.map(date => count(date, "auto")), result);
   for (const [date, want] of Object.entries({
-    "2026-12-06":13, "2026-12-07":0, "2026-12-12":5, "2026-12-14":6,
-    "2026-12-24":16, "2026-12-31":22, "2027-01-01":0, "2027-01-06":5
+    "2026-12-06":14, "2026-12-07":1, "2026-12-12":5, "2026-12-14":7,
+    "2026-12-24":16, "2026-12-31":23, "2027-01-01":1, "2027-01-06":6
   })) assert.equal(count(date, "manual"), want, date);
   for (const date of days.filter(d => d < "2026-12-10")) {
     assert.equal(count(date, "manual"), count(date, "manual", false), date);
@@ -59,9 +117,9 @@ test("weekly 3 × 4 counts three qualifying days, not one result of 12 or a part
   const week = { id: "h", versions: [rule(start, { frequency: "weekly", unit: "count", amount: 4, every: 3 })] };
   const score = (end, values) => disciplineStreak(shift(start, end), start, [week], () => [{ done: true }],
     (_, d) => values[periodKeys(start, d).length - 1] ?? 0, () => false);
-  assert.equal(score(6, [12, 4, 2]), 6);
-  assert.equal(score(7, [12, 4, 2]), 0);
-  assert.equal(score(7, [12, 4, 4]), 7);
+  assert.equal(score(6, [12, 4, 2]), 7);
+  assert.equal(score(7, [12, 4, 2]), 1);
+  assert.equal(score(7, [12, 4, 4]), 8);
   assert.equal(disciplineStreak(shift(start, 7), start, [week], () => [], () => 4, () => false), 0);
 });
 
@@ -71,14 +129,15 @@ test("only the final state at the date boundary confirms or breaks the streak", 
   for (const resting of [false, true]) {
     let taskDone = false, habitDone = 0;
     const calculate = (current) => disciplineStreak(current, first, [habit],
-      date => [{ done: date === first || taskDone }], () => habitDone, date => resting && date === last);
+      date => [{ done: date === first || (date === last && taskDone) }],
+      (_, date) => date === last ? habitDone : 0, date => resting && date === last);
     for (const done of [false, true, false]) {
       taskDone = done; habitDone = Number(done);
-      assert.equal(calculate(last), 1);
+      assert.equal(calculate(last), done ? 2 : 1);
     }
     assert.equal(calculate(shift(last, 1)), 0);
     taskDone = true; habitDone = 1;
-    assert.equal(calculate(last), 1);
+    assert.equal(calculate(last), 2);
     assert.equal(calculate(shift(last, 1)), 2);
   }
 });
@@ -90,7 +149,7 @@ test("the streak adapter ignores duplicate linked checks and preserves quantitat
   const key = "2026-12-07";
   const habit = { id: "h", versions: [rule(key, { unit: "count", amount: 4 })] };
   const rows = [true, false].map(done => ({ task: { habitId: "h" }, calendarId: "tasks", done }));
-  const context = { organizer, today: shift(key, 1), formatKey: date => date, allHabits: () => [habit],
+  const context = { organizer, today: key, formatKey: date => date, allHabits: () => [habit],
     earliestOrganizerDate: () => key, storedAgendaRows: () => rows, legacyHabitId: (_, task) => task.habitId,
     habitValue: () => context.value, restFor: () => false };
   const run = vm.runInNewContext(slice("disciplineStreak", "earliestOrganizerDate") + "\ndisciplineStreak", context);

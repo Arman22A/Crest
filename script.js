@@ -5497,7 +5497,7 @@
 
   if ("serviceWorker" in navigator) {
     const registerWorker = () => {
-      void navigator.serviceWorker.register("sw.js?v=2.0.3", { updateViaCache: "none" }).then((registration) => {
+      void navigator.serviceWorker.register("sw.js?v=2.0.4", { updateViaCache: "none" }).then((registration) => {
         void registration.update().catch(() => {});
         if (registration.active) return refreshNotificationSubscription();
         const worker = registration.installing || registration.waiting;

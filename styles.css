@@ -2649,17 +2649,21 @@ html[data-theme="dark"][data-accent="blue"] :is(.auth-submit, #settingsSpace .pr
   #planningSpace.is-resting .rest-banner { gap: 10px; padding: 28px 0 12px; }
   #planningSpace.is-resting .rest-illustration { margin-bottom: 6px; }
   #planningSpace.is-resting #manageRestButton { margin-top: 2px; scroll-margin-bottom: calc(78px + env(safe-area-inset-bottom)); }
-  .topbar { padding: 0 20px 0 23px; }
-  .organizer-layout { min-height: calc(100dvh - 142px - env(safe-area-inset-bottom)); }
+  :root {
+    --header-safe-top: env(safe-area-inset-top, 0px);
+    --mobile-header-height: calc(76px + var(--header-safe-top));
+  }
+  .topbar { height: var(--mobile-header-height); padding: var(--header-safe-top) 20px 0 23px; }
+  .organizer-layout { min-height: calc(100dvh - var(--mobile-header-height) - 66px - env(safe-area-inset-bottom)); }
   .organizer-nav { min-height: 66px; padding: 4px 0 max(4px, env(safe-area-inset-bottom)); }
   .organizer-nav button { min-height: 58px; font-size: 11px; gap: 5px; }
   .organizer-nav .organizer-rail-logo, #profileButton, #openRailSearch { display: none; }
   .organizer-page { padding: 23px 20px; }
   .topbar { position: relative; }
-  .task-modal.is-open { inset: 76px 0 calc(66px + env(safe-area-inset-bottom)); z-index: 19; padding: 0; background: var(--panel); }
+  .task-modal.is-open { inset: var(--mobile-header-height) 0 calc(66px + env(safe-area-inset-bottom)); z-index: 19; padding: 0; background: var(--panel); }
   .task-modal.is-open .modal-backdrop { display: none; }
   .task-modal .task-panel { width: 100%; max-height: 100%; height: 100%; border: 0; border-radius: 0; padding: 24px 20px; box-shadow: none; }
-  .organizer-editor-screen, .organizer-search { position: fixed; inset: 76px 0 calc(66px + env(safe-area-inset-bottom));
+  .organizer-editor-screen, .organizer-search { position: fixed; inset: var(--mobile-header-height) 0 calc(66px + env(safe-area-inset-bottom));
     margin: 0; width: 100%; max-width: none; height: auto; max-height: none; border: 0; border-radius: 0; padding: 24px 20px;
     background: var(--panel); box-shadow: none; }
   .organizer-editor-screen::backdrop, .organizer-search::backdrop { background: transparent; }
@@ -2814,7 +2818,7 @@ html:has(.organizer-search[open]) { overflow: hidden; }
 @media (max-width: 760px) {
   .app-root:has(.organizer-search[open]) .organizer-nav { display: none; }
   .organizer-search[open] {
-    inset: max(76px, var(--search-viewport-top, 0px)) 0 var(--search-keyboard, 0px);
+    inset: max(var(--mobile-header-height), var(--search-viewport-top, 0px)) 0 var(--search-keyboard, 0px);
     padding-bottom: max(24px, env(safe-area-inset-bottom));
   }
 }
